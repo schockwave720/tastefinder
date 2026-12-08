@@ -1,17 +1,21 @@
 <!doctype html>
 <html lang="ko"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>취향 인기작 찾기</title>
+<title>그림발굴하기 툴</title>
 <meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⛏</text></svg>">
 <link rel="stylesheet" href="assets/style.css">
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🔎</text></svg>">
 </head><body>
-<header><h1>🔎 취향 인기작 찾기<small>인기작을 모아 내 취향 기준으로 S/A/B 등급</small></h1>
+<header><h1>⛏ 그림발굴하기 툴<small>Civitai·X·Pinterest·Reddit·arca·YouTube 인기 그림과 글 → 내 취향·주문 기준 S/A/B</small></h1>
 <button class="ghost" id="btnSettings">⚙️ 설정</button></header>
 <main>
 <section class="panel drawer" id="settings">
-  <h2>⚙️ 설정 <span class="muted">(이 기기에만 저장 · 저장소에는 키가 없음)</span></h2>
-  <label>OpenRouter 키</label><input type="password" id="orKey" placeholder="sk-or-..." autocomplete="off">
+  <h2>⚙️ 설정 <span class="muted">(이 기기에만 저장 · 저장소에는 평문 키 없음)</span></h2>
+  <div id="vaultBar" class="row" style="align-items:center;gap:8px"></div>
+  <details style="margin-top:8px"><summary>키 직접 넣기 (금고 대신)</summary>
+    <label>OpenRouter 키</label><input type="password" id="orKey" placeholder="sk-or-..." autocomplete="off">
+    <label>Civitai 키 (선택)</label><input type="password" id="civKey" autocomplete="off" placeholder="없어도 됨">
+  </details>
   <div class="row">
     <div><label>모델 (주)</label><input type="text" id="model" list="modelList"></div>
     <div><label>무료 대체 모델 (주 모델 실패 시)</label><input type="text" id="fallback" list="modelList"></div>
@@ -21,39 +25,60 @@
     <option value="google/gemma-4-26b-a4b-it:free"><option value="nvidia/nemotron-3.5-super-vl:free"><option value="google/gemma-4-31b-it:free">
   </datalist>
   <div class="row">
-    <div><label>Civitai 키 (선택)</label><input type="password" id="civKey" autocomplete="off" placeholder="없어도 됨"></div>
-    <div><label>중계 주소 (arca · YouTube용, 선택)</label><input type="text" id="relay" placeholder="https://tastefinder-relay.xxx.workers.dev"></div>
+    <div><label>중계 주소 (arca · YouTube · Pinterest · X검색)</label><input type="text" id="relay"></div>
+    <div><label>세션 지출 한도 ($)</label><input type="number" id="cap" step="0.1" min="0"></div>
   </div>
   <label class="chip" style="margin-top:10px"><input type="checkbox" id="vision" checked> 🖼 AI가 썸네일도 보고 채점 (추천 · 조금 더 비쌈)</label>
-  <p class="muted">누적 OpenRouter 사용액(이 기기): <b id="spend">$0</b> · <a href="#" id="resetSpend" style="color:var(--acc2)">0으로</a></p>
+  <p class="muted" id="spendLine"></p>
   <details><summary>🎯 내 취향표 고치기</summary>
-    <textarea id="taste" style="min-height:260px"></textarea>
+    <textarea id="taste" style="min-height:240px"></textarea>
     <div class="row" style="margin-top:8px"><button class="ghost" id="saveTaste">저장</button><button class="ghost" id="resetTaste">기본값으로</button></div>
+  </details>
+</section>
+
+<section class="panel">
+  <h2>📝 내 주문 <span class="muted">(항상 반영 · 저장하면 이 기기에 남음 · 채점에 최우선으로 들어감)</span></h2>
+  <details><summary>열기 / 고치기</summary>
+    <textarea id="orders" style="min-height:180px"></textarea>
+    <div class="row" style="margin-top:8px"><button class="ghost" id="saveOrders">저장</button><button class="ghost" id="resetOrders">기본값으로</button></div>
   </details>
 </section>
 
 <section class="panel">
   <div class="row">
     <div><label>기간</label><select id="period"><option value="Day">오늘</option><option value="Week" selected>이번 주</option><option value="Month">이번 달</option></select></div>
-    <div><label>키워드 (선택)</label><input type="text" id="kw" placeholder="예: stockings, 유화, ukiyo-e"></div>
+    <div><label>키워드 (선택 · Pinterest·YouTube·X검색은 필요)</label><input type="text" id="kw" placeholder="예: oil painting woman, 유화, ukiyo-e"></div>
     <div><label>후보 수</label><input type="number" id="nCand" value="50" min="10" max="100"></div>
   </div>
-  <label>소스</label>
+  <label>소스 <span class="muted">(그림 + 글)</span></label>
   <div class="chips">
-    <label class="chip"><input type="checkbox" class="src" value="civitai_img" checked> Civitai 그림 (반응순)</label>
+    <label class="chip"><input type="checkbox" class="src" value="civitai_img" checked> Civitai 그림</label>
     <label class="chip"><input type="checkbox" class="src" value="civitai_model"> Civitai 모델</label>
+    <label class="chip"><input type="checkbox" class="src" value="pin" checked> Pinterest 검색 <span class="badge">중계</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="pinrss"> Pinterest 보드 <span class="badge">중계</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="reddit" checked> Reddit 그림·글</label>
+    <label class="chip"><input type="checkbox" class="src" value="x" checked> X 게시물 (링크 목록)</label>
+    <label class="chip"><input type="checkbox" class="src" value="xsearch"> X 검색 <span class="badge">중계·X키</span></label>
     <label class="chip"><input type="checkbox" class="src" value="arca"> arca.live 념글 <span class="badge">중계</span></label>
-    <label class="chip"><input type="checkbox" class="src" value="yt"> YouTube 검색 (조회수순) <span class="badge">중계</span></label>
-    <label class="chip"><input type="checkbox" class="src" value="ytrss"> YouTube 채널 목록 <span class="badge">중계</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="yt"> YouTube 검색 <span class="badge">중계</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="ytrss"> YouTube 채널 <span class="badge">중계</span></label>
   </div>
-  <div class="row" style="margin-top:6px">
-    <div><label>arca 채널 (board)</label><input type="text" id="arcaBoard" value="aiart"></div>
-    <div><label>YouTube 채널 (UC… 또는 @핸들, 쉼표로)</label><input type="text" id="ytChannels" placeholder="@유튜브도사tv"></div>
-  </div>
+  <details style="margin-top:8px"><summary>소스별 목록 설정</summary>
+    <div class="row">
+      <div><label>Reddit 서브레딧 (쉼표)</label><input type="text" id="subs"></div>
+      <div><label>Pinterest 보드 (사용자/보드, 쉼표)</label><input type="text" id="pinBoards"></div>
+    </div>
+    <div class="row">
+      <div><label>arca 채널 (board)</label><input type="text" id="arcaBoard"></div>
+      <div><label>YouTube 채널 (UC… 또는 @핸들, 쉼표)</label><input type="text" id="ytChannels"></div>
+    </div>
+    <label>X 게시물 링크 (한 줄에 하나 · x.com/…/status/… — 북마크·좋아요에서 복사)</label>
+    <textarea id="xLinks" placeholder="https://x.com/user/status/1234567890"></textarea>
+  </details>
   <div class="row" style="margin-top:12px;align-items:center">
     <label class="chip" style="flex:0 0 auto"><input type="checkbox" id="nsfw"> 🔞 NSFW 포함 (기본 꺼짐 · 흐리게 표시)</label>
     <div class="muted" id="estimate" style="flex:2"></div>
-    <button id="btnRun" style="flex:0 0 auto">▶ 시작하기</button>
+    <button id="btnRun" style="flex:0 0 auto">▶ 발굴 시작</button>
   </div>
   <div id="log"></div>
 </section>
@@ -61,6 +86,10 @@
 <section id="results"></section>
 <p class="muted" style="text-align:center">AI 채점은 참고용 · 그림·글은 실행할 때 원 사이트에서 바로 불러오고, 이 사이트에는 저장하지 않음</p>
 </main>
+<script src="assets/keys.enc.js"></script>
+<script src="assets/vault.js"></script>
+<script src="assets/spend.js"></script>
+<script src="assets/orders.js"></script>
 <script src="assets/or.js"></script>
 <script src="assets/app.js"></script>
 </body></html>
