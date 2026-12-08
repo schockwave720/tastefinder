@@ -2,7 +2,7 @@
 const OR = {
   API: 'https://openrouter.ai/api/v1',
   prices: null,
-  key() { return (localStorage.getItem('or_key') || '').trim(); },
+  key() { return typeof getKey === 'function' ? getKey('openrouter') : (localStorage.getItem('or_key') || '').trim(); },
   async loadPrices() {
     if (this.prices) return this.prices;
     try {
@@ -26,8 +26,9 @@ const OR = {
   },
   // models: [주 모델, 무료 대체 모델]. 실패하면 다음 모델로.
   async chat({ models, messages, json = true, max_tokens = 4000, title = 'GrokBot App' }) {
-    const key = this.key();
+    const key = typeof needKey === 'function' ? needKey('openrouter', 'OpenRouter') : this.key();
     if (!key) throw new Error('⚙️ 설정에서 OpenRouter 키를 먼저 넣어 줘');
+    if (typeof SPEND !== 'undefined') SPEND.check(0.002, 'OpenRouter 글');
     let lastErr;
     for (const [i, model] of models.filter(Boolean).entries()) {
       try {
@@ -54,6 +55,7 @@ const OR = {
     return `토큰 입력 ${u.prompt_tokens || 0} · 출력 ${u.completion_tokens || 0} · ${c}`;
   },
   addSpend(u) {
+    if (typeof SPEND !== 'undefined') { SPEND.add('OpenRouter', +(u && u.cost) || 0); return +localStorage.getItem('or_spend') || 0; }
     const v = (+localStorage.getItem('or_spend') || 0) + (+(u && u.cost) || 0);
     localStorage.setItem('or_spend', v.toFixed(6)); return v;
   }

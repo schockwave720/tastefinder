@@ -1,6 +1,6 @@
 // 취향 인기작 찾기 — 모든 데이터는 실행할 때 원 사이트에서 불러옴. 키는 localStorage에만.
 const $ = s => document.querySelector(s);
-const DEF = { model: 'google/gemini-2.5-flash-lite', fallback: 'google/gemma-4-26b-a4b-it:free' };
+const DEF = { model: 'google/gemini-2.5-flash-lite', fallback: 'google/gemma-4-26b-a4b-it:free', relay: 'https://tastefinder-relay.schockwave719.workers.dev', subs: 'StableDiffusion,aiArt,ImaginaryCharacters,oilpainting,ukiyoe', pins: 'schockwave719/fyhov' };
 const store = (k, v) => v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v);
 let DEFAULT_TASTE = '';
 const log = (m, cls) => { const d = $('#log'); d.innerHTML += (cls ? `<span class="${cls}">${esc(m)}</span>` : esc(m)) + '\n'; d.scrollTop = 1e9; };
@@ -12,20 +12,22 @@ function bindSetting(id, key, def = '') {
 }
 async function init() {
   bindSetting('orKey', 'or_key'); bindSetting('model', 'tf_model', DEF.model); bindSetting('fallback', 'tf_fallback', DEF.fallback);
-  bindSetting('civKey', 'civ_key'); bindSetting('relay', 'tf_relay'); bindSetting('arcaBoard', 'tf_arca', 'aiart'); bindSetting('ytChannels', 'tf_ytch');
-  $('#vision').checked = store('tf_vision') !== '0'; // 기본 켬 $('#vision').onchange = e => { store('tf_vision', e.target.checked ? '1' : '0'); updateEstimate(); };
+  bindSetting('civKey', 'civ_key'); bindSetting('relay', 'tf_relay', DEF.relay); bindSetting('arcaBoard', 'tf_arca', 'aiart'); bindSetting('ytChannels', 'tf_ytch');
+  bindSetting('subs', 'tf_subs', DEF.subs); bindSetting('pinBoards', 'tf_pins', DEF.pins); bindSetting('xLinks', 'tf_xlinks'); bindSetting('cap', 'spend_cap', '1');
+  $('#vision').checked = store('tf_vision') !== '0'; $('#vision').onchange = e => { store('tf_vision', e.target.checked ? '1' : '0'); updateEstimate(); };
   $('#nsfw').checked = false; // 항상 꺼진 상태로 시작
   $('#btnSettings').onclick = () => $('#settings').classList.toggle('open');
-  if (!OR.key()) $('#settings').classList.add('open');
+  paintVault(); window.onSpendChange = showSpend;
+  if (!getKey('openrouter')) $('#settings').classList.add('open');
   try { DEFAULT_TASTE = (await (await fetch('taste.json', { cache: 'no-cache' })).json()).profile; } catch (e) { DEFAULT_TASTE = ''; }
   $('#taste').value = store('tf_taste') || DEFAULT_TASTE;
   $('#saveTaste').onclick = () => { store('tf_taste', $('#taste').value); log('취향표 저장됨 (이 기기)'); };
   $('#resetTaste').onclick = () => { localStorage.removeItem('tf_taste'); $('#taste').value = DEFAULT_TASTE; log('취향표 기본값으로'); };
-  $('#resetSpend').onclick = e => { e.preventDefault(); store('or_spend', '0'); showSpend(); };
+  ORDERS.bind('orders', 'saveOrders', 'resetOrders', log);
   ['#nCand', '#kw'].forEach(s => $(s).addEventListener('input', updateEstimate));
   $('#btnRun').onclick = run; showSpend(); updateEstimate();
 }
-const showSpend = () => $('#spend').textContent = '$' + (+store('or_spend') || 0).toFixed(4);
+const showSpend = () => $('#spendLine').textContent = '💸 ' + SPEND.text() + ` · 이 기기 누적 $${(+store('or_spend') || 0).toFixed(4)}`;
 async function updateEstimate() {
   const n = +$('#nCand').value || 50, vis = $('#vision').checked, model = $('#model').value || DEF.model;
   const e = await OR.estimate(model, ($('#taste').value || '').length + n * 260 + (vis ? n * 650 : 0), n * 45);
@@ -34,7 +36,7 @@ async function updateEstimate() {
 
 // ---------- 소스 ----------
 const PERIOD_YT = { Day: 'day', Week: 'week', Month: 'month' };
-const civHeaders = () => store('civ_key') ? { Authorization: 'Bearer ' + store('civ_key') } : {};
+const civHeaders = () => getKey('civitai') ? { Authorization: 'Bearer ' + getKey('civitai') } : {};
 const civThumb = (url, type) => url.replace(/\/(original=true|width=\d+)[^/]*\//, type === 'video' ? '/anim=false,width=450/' : '/width=450/');
 
 async function srcCivitaiImages({ period, kw, nsfw }) {
@@ -69,7 +71,7 @@ async function srcCivitaiModels({ period, kw, nsfw }) {
   });
 }
 function relayURL(path) {
-  const r = (store('tf_relay') || '').replace(/\/$/, '');
+  const r = (store('tf_relay') || DEF.relay).replace(/\/$/, '');
   if (!r) throw new Error('중계 주소가 없어서 건너뜀 (⚙️ 설정 → 중계 주소)');
   return r + path;
 }
@@ -105,7 +107,74 @@ async function srcYtRss({ period }) {
     pop: v.views / 1000, popText: '조회 ' + v.views.toLocaleString(), adult: false
   }));
 }
-const SOURCES = { civitai_img: srcCivitaiImages, civitai_model: srcCivitaiModels, arca: srcArca, yt: srcYt, ytrss: srcYtRss };
+
+const daysOf = p => ({ Day: 1, Week: 7, Month: 31 })[p];
+const unesc = s => (s || '').replace(/&amp;/g, '&');
+async function srcPin({ kw }) {
+  const q = kw || 'oil painting portrait woman';
+  return (await relayJSON('/pin?q=' + encodeURIComponent(q))).map(x => ({
+    src: 'Pinterest', id: 'pi' + x.id, url: x.url, thumb: x.thumb, title: (x.title || '').trim() || 'Pinterest 핀', by: x.by,
+    pop: (x.saves || 0) + (x.reactions || 0) * 2, popText: `💾 ${x.saves || 0} · ❤ ${x.reactions || 0}`, adult: false
+  }));
+}
+async function srcPinRss({ kw }) {
+  const boards = (store('tf_pins') || DEF.pins).split(',').map(s => s.trim()).filter(Boolean); let out = [];
+  for (const b of boards) { const [user, board] = b.split('/'); try { out = out.concat((await relayJSON(`/pinrss?user=${encodeURIComponent(user)}&board=${encodeURIComponent(board || '')}`)).map((x, i) => ({ ...x, i, b }))); } catch (e) { log('Pinterest ' + b + ': ' + e.message, 'err'); } }
+  if (kw) out = out.filter(x => (x.title || '').toLowerCase().includes(kw.toLowerCase()));
+  return out.map((x, i) => ({ src: 'Pinterest 보드', id: 'pb' + i + (x.url || '').slice(-12), url: x.url, thumb: x.thumb, title: x.title || x.b, extra: x.b, pop: 100 - x.i, popText: '보드 ' + x.b, adult: false }));
+}
+function redditItem(d) {
+  let img = '';
+  try { const im = d.preview.images[0]; const rs = im.resolutions || []; img = unesc((rs[Math.min(3, rs.length - 1)] || im.source).url); } catch (e) { }
+  if (!img && d.media_metadata) { const m = Object.values(d.media_metadata)[0]; img = unesc((m && m.p && m.p.length && m.p[Math.min(3, m.p.length - 1)].u) || (m && m.s && m.s.u) || ''); }
+  if (!img && /^https?:.*\.(jpe?g|png|webp|gif)$/i.test(d.url || '')) img = d.url;
+  if (!img && /^https?:/.test(d.thumbnail || '')) img = d.thumbnail;
+  return { src: 'Reddit', id: 'rd' + d.id, url: 'https://www.reddit.com' + (d.permalink || `/comments/${d.id}`), thumb: img, title: d.title + (d.selftext ? ' — ' + d.selftext.slice(0, 120) : ''),
+    extra: 'r/' + d.subreddit, by: d.author, pop: (d.score || 0) + (d.num_comments || 0) * 2, popText: `▲ ${d.score || 0} · 💬 ${d.num_comments || 0}`, adult: !!d.over_18, isPost: !img };
+}
+async function srcReddit({ period, kw, nsfw }) {
+  const subs = (store('tf_subs') || DEF.subs).split(',').map(s => s.trim().replace(/^r\//, '')).filter(Boolean);
+  const after = new Date(Date.now() - daysOf(period) * 864e5).toISOString().slice(0, 10); let out = [];
+  for (const sub of subs) { // 한 번에 하나씩 (Arctic Shift가 동시 요청에 "slow down" 시간초과를 줌)
+    try { // 1) Arctic Shift 공개 아카이브 (브라우저 직접 · 키 없음)
+      const u = `https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=${encodeURIComponent(sub)}&after=${after}&limit=100&sort=desc`;
+      let j = await (await fetch(u)).json();
+      if (j.error) { await new Promise(r => setTimeout(r, 1500)); j = await (await fetch(u.replace('limit=100', 'limit=50'))).json(); }
+      if (j.error) throw new Error(j.error);
+      out = out.concat((j.data || []).map(redditItem));
+    } catch (e) {
+      try { out = out.concat((await relayJSON(`/reddit?sub=${encodeURIComponent(sub)}&t=${PERIOD_YT[period]}`)).map(x => ({ src: 'Reddit', id: 'rd' + x.id, url: x.url, thumb: x.thumb, title: x.title, extra: 'r/' + x.sub, pop: x.score + x.comments * 2, popText: `▲ ${x.score}`, adult: x.nsfw, isPost: !x.thumb }))); }
+      catch (e2) { log(`Reddit r/${sub}: ${e.message} / 중계: ${e2.message}`, 'err'); }
+    }
+  }
+  if (!nsfw) out = out.filter(x => !x.adult);
+  if (kw) { const k = kw.toLowerCase(); out = out.filter(x => x.title.toLowerCase().includes(k)); }
+  return out;
+}
+const xIdOf = s => (String(s).match(/status(?:es)?\/(\d{6,})/) || String(s).match(/^(\d{6,})$/) || [])[1];
+function xItem(t, from) {
+  const m = t.media || {}, ph = (m.photos || [])[0], vd = (m.videos || [])[0], all = (m.all || [])[0];
+  const thumb = (ph && ph.url) || (vd && vd.thumbnail_url) || (all && (all.thumbnail_url || all.url)) || '';
+  const by = (t.author && t.author.screen_name) || '';
+  return { src: 'X', id: 'x' + t.id, url: t.url || `https://x.com/${by}/status/${t.id}`, thumb, title: (t.text || t.raw_text?.text || '').slice(0, 220) || 'X 게시물', by, extra: from || '',
+    pop: (t.likes || 0) + (t.retweets || 0) * 3 + (t.bookmarks || 0) * 2, popText: `❤ ${t.likes || 0} · 🔁 ${t.retweets || 0}`, adult: !!(t.possibly_sensitive), isPost: !thumb, time: t.created_timestamp ? new Date(t.created_timestamp * 1000).toISOString() : '' };
+}
+async function srcX({ kw }) {
+  const ids = [...new Set((store('tf_xlinks') || '').split(/\s+/).map(xIdOf).filter(Boolean))].slice(0, 60);
+  if (!ids.length) throw new Error('X 링크 목록이 비어 있어 (⚙️ 소스별 목록 설정 → X 게시물 링크)');
+  const out = [];
+  for (let i = 0; i < ids.length; i += 6) await Promise.all(ids.slice(i, i + 6).map(async id => {
+    try { const j = await (await fetch(`https://api.fxtwitter.com/i/status/${id}`)).json(); if (j.tweet) out.push(xItem(j.tweet, '링크')); } catch (e) { }
+  }));
+  log(`X: 링크 ${ids.length}개 중 ${out.length}개 읽음 (FxTwitter 공개 API)`);
+  return kw ? out.filter(x => x.title.toLowerCase().includes(kw.toLowerCase())) : out;
+}
+async function srcXSearch({ kw, nsfw }) {
+  if (!kw) throw new Error('X 검색은 키워드가 필요해');
+  const items = await relayJSON('/xsearch?q=' + encodeURIComponent(kw));
+  return items.filter(t => nsfw || !t.nsfw).map(t => ({ src: 'X 검색', id: 'xs' + t.id, url: t.url, thumb: t.thumb, title: t.text, by: t.by, pop: t.likes + t.rts * 3, popText: `❤ ${t.likes} · 🔁 ${t.rts}`, adult: t.nsfw, isPost: !t.thumb }));
+}
+const SOURCES = { civitai_img: srcCivitaiImages, civitai_model: srcCivitaiModels, pin: srcPin, pinrss: srcPinRss, reddit: srcReddit, x: srcX, xsearch: srcXSearch, arca: srcArca, yt: srcYt, ytrss: srcYtRss };
 
 // ---------- 실행 ----------
 async function run() {
@@ -135,12 +204,15 @@ async function run() {
 async function score(cand) {
   const taste = $('#taste').value || DEFAULT_TASTE, vis = $('#vision').checked;
   const lines = cand.map(c => `${c.key} | ${c.src} | ${c.title.replace(/\s+/g, ' ').slice(0, 200)}${c.extra ? ' | ' + c.extra.slice(0, 80) : ''} | 인기 ${c.popText}`).join('\n');
-  const sys = '너는 한 사람의 개인 큐레이터다. 그의 취향표를 기준으로 인기 게시물 후보마다 0~100점을 매긴다. 인기(반응 수)는 참고만 하고, 취향 일치가 핵심이다. 취향표의 "싫어하는 것"에 걸리면 40점 이하. 이미지가 주어지면 이미지에 실제로 보이는 것(인물·화풍·구도·소재)으로 판단하고, 정보가 없으면 50점. 점수를 고르게 퍼뜨려라(전부 비슷한 점수 금지). 이유는 후보마다 달라야 하고 실제 내용을 짚어야 한다. 반드시 JSON만 출력.';
-  const instr = `취향표:\n${taste}\n\n후보 목록 (키 | 출처 | 제목/프롬프트 | 부가정보 | 인기):\n${lines}\n\n출력 형식: {"results":[{"key":"c1","score":0-100,"reason":"한국어 한 줄(25자 안팎), 왜 맞는지/안 맞는지"}]} — 모든 후보를 빠짐없이.`;
+  const sys = '너는 한 사람의 개인 큐레이터다. 그의 취향표를 기준으로 인기 게시물 후보마다 0~100점을 매긴다. 인기(반응 수)는 참고만 하고, 사용자의 고정 주문과 취향 일치가 핵심이다. 주문을 어기는 후보(예: 금지 항목)는 40점 이하. 글(이미지 없는 게시물)도 내용으로 채점한다. 취향표의 "싫어하는 것"에 걸리면 40점 이하. 이미지가 주어지면 이미지에 실제로 보이는 것(인물·화풍·구도·소재)으로 판단하고, 정보가 없으면 50점. 점수를 고르게 퍼뜨려라(전부 비슷한 점수 금지). 이유는 후보마다 달라야 하고 실제 내용을 짚어야 한다. 반드시 JSON만 출력.';
+  const instr = `취향표:\n${taste}${ORDERS.block()}\n후보 목록 (키 | 출처 | 제목/프롬프트 | 부가정보 | 인기):\n${lines}\n\n출력 형식: {"results":[{"key":"c1","score":0-100,"reason":"한국어 한 줄(25자 안팎), 왜 맞는지/안 맞는지"}]} — 모든 후보를 빠짐없이.`;
   const content = vis ? [{ type: 'text', text: instr }, ...cand.filter(c => c.thumb).slice(0, 60).flatMap(c => [{ type: 'text', text: c.key }, { type: 'image_url', image_url: { url: c.thumb } }])] : instr;
   const models = [$('#model').value || DEF.model, $('#fallback').value || DEF.fallback];
-  const r = await OR.chat({ models, title: 'TasteFinder', max_tokens: Math.min(16000, 120 + cand.length * 70), messages: [{ role: 'system', content: sys }, { role: 'user', content }] });
-  const tot = OR.addSpend(r.usage); showSpend();
+  const ask = cnt => OR.chat({ models, title: 'TasteFinder', max_tokens: Math.min(16000, 120 + cand.length * 70), messages: [{ role: 'system', content: sys }, { role: 'user', content: cnt }] });
+  let r;
+  try { r = await ask(content); }
+  catch (e) { if (!vis) throw e; log('그림 보기 채점 실패(그림 주소 하나가 막혔을 수 있음) → 글만으로 다시: ' + e.message, 'err'); r = await ask(instr); }
+  const tot = OR.addSpend(r.usage);
   log(`채점 완료 (${r.model}) · ${OR.costText(r.usage)} · 누적 $${tot.toFixed(4)}`);
   const by = {}; for (const x of (r.data.results || [])) by[x.key] = x;
   return cand.map(c => {
@@ -159,7 +231,7 @@ function render(items) {
     const grid = wrap.querySelector('.grid');
     for (const c of arr) {
       const el = document.createElement('div'); el.className = 'card';
-      el.innerHTML = `<div class="th ${c.adult ? 'blur' : ''}">${c.thumb ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(c.thumb)}" alt="">` : '<div style="padding:30px;color:#666">이미지 없음</div>'}</div>
+      el.innerHTML = `<div class="th ${c.adult ? 'blur' : ''}">${c.thumb ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(c.thumb)}" alt="">` : `<div style="padding:14px;color:#cfd5df;font-size:13px">📝 글<br>${esc(c.title.slice(0, 160))}</div>`}</div>
         <div class="bd"><div class="t">${esc(c.title)}</div><div class="why">💬 ${esc(c.reason)}</div>
         <div class="meta"><span><span class="badge">${esc(c.src)}</span> ${esc(c.popText)}</span><span class="score">${c.score}</span></div>
         <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--acc2);font-size:13px">원본 열기 ↗</a></div>`;
