@@ -45,7 +45,7 @@ const OR = {
         const out = { text, model, usage: j.usage || {} };
         if (json) out.data = this.parseJSON(text);
         return out;
-      } catch (e) { lastErr = e; console.warn(e); }
+      } catch (e) { lastErr = e; console.warn(e); if (/Insufficient credits|HTTP 402|\b402\b/.test(String(e.message || e))) break; }
     }
     throw lastErr;
   },

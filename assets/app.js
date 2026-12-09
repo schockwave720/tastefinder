@@ -11,7 +11,7 @@ function bindSetting(id, key, def = '') {
   el.addEventListener('change', () => { store(key, el.value.trim()); updateEstimate(); });
 }
 async function init() {
-  bindSetting('orKey', 'or_key'); bindSetting('model', 'tf_model', DEF.model); bindSetting('fallback', 'tf_fallback', DEF.fallback);
+  bindSetting('orKey', 'or_key'); bindSetting('capIn', 'tf_cap_in', '1'); bindSetting('capOut', 'tf_cap_out', '1');
   bindSetting('civKey', 'civ_key'); bindSetting('relay', 'tf_relay', DEF.relay); bindSetting('arcaBoard', 'tf_arca', 'aiart'); bindSetting('ytChannels', 'tf_ytch');
   bindSetting('subs', 'tf_subs', DEF.subs); bindSetting('pinBoards', 'tf_pins', DEF.pins); bindSetting('xLinks', 'tf_xlinks'); bindSetting('cap', 'spend_cap', '1');
   $('#vision').checked = store('tf_vision') !== '0'; $('#vision').onchange = e => { store('tf_vision', e.target.checked ? '1' : '0'); updateEstimate(); };
@@ -19,19 +19,28 @@ async function init() {
   const applyBlur = () => $('#results').classList.toggle('noblur', !$('#blur').checked); $('#blur').checked = store('tf_blur') !== '0'; $('#blur').onchange = e => { store('tf_blur', e.target.checked ? '1' : '0'); applyBlur(); }; applyBlur();
   initSites(); initInbox(); setupBookmarklet(); window.onInbox = (n, page) => log(`📥 수집함에 ${n}개 새로 들어옴${page ? ' (' + page + ')' : ''} — 총 ${INBOX.map.size}개`);
   $('#btnSettings').onclick = () => $('#settings').classList.toggle('open');
-  paintVault(); window.onSpendChange = showSpend;
-  if (!getKey('openrouter')) $('#settings').classList.add('open');
+  window.onSpendChange = showSpend; window.onVaultChange = () => refreshModels(false);
   try { DEFAULT_TASTE = (await (await fetch('taste.json', { cache: 'no-cache' })).json()).profile; } catch (e) { DEFAULT_TASTE = ''; }
   $('#taste').value = store('tf_taste') || DEFAULT_TASTE;
   $('#saveTaste').onclick = () => { store('tf_taste', $('#taste').value); log('취향표 저장됨 (이 기기)'); };
   $('#resetTaste').onclick = () => { localStorage.removeItem('tf_taste'); $('#taste').value = DEFAULT_TASTE; log('취향표 기본값으로'); };
   ORDERS.bind('orders', 'saveOrders', 'resetOrders', log);
   ['#nCand', '#kw'].forEach(s => $(s).addEventListener('input', updateEstimate));
-  $('#btnRun').onclick = run; showSpend(); updateEstimate();
+  $('#btnRun').onclick = () => run(); showSpend();
+  // 🤖 AI 검수 토글 (기본 꺼짐)
+  $('#aiReview').checked = store('tf_ai') === '1';
+  const aiUI = () => { const on = $('#aiReview').checked; $('#aiHint').textContent = on ? '🤖 AI 검수로 score 8/7/6' : '썸네일만 (AI 호출 없음)'; $('#estimate').style.display = on ? '' : 'none'; if (on) updateEstimate(); };
+  $('#aiReview').onchange = e => { store('tf_ai', e.target.checked ? '1' : '0'); aiUI(); }; aiUI();
+  // 소스 이름을 누르면 그 소스만 바로 보기
+  document.querySelectorAll('.src').forEach(cb => { const g = cb.parentElement.querySelector('.sgo'); if (g) g.onclick = e => { e.preventDefault(); e.stopPropagation(); run([cb.value]); }; });
+  ['#capIn', '#capOut'].forEach(x => $(x).addEventListener('change', () => refreshModels(true)));
+  $('#aiRefresh').onclick = () => refreshModels(true);
+  $('#aiModel').onchange = e => { store('tf_ai_sel', e.target.value); paintModelInfo(); };
+  (window.VAULT_READY || Promise.resolve()).then(() => { paintVault(); if (!getKey('openrouter') && !VAULT.remember) $('#settings').classList.add('open'); refreshModels(false); });
 }
 const showSpend = () => $('#spendLine').textContent = '💸 ' + SPEND.text() + ` · 이 기기 누적 $${(+store('or_spend') || 0).toFixed(4)}`;
 async function updateEstimate() {
-  const n = +$('#nCand').value || 50, vis = $('#vision').checked, model = $('#model').value || DEF.model;
+  const n = +$('#nCand').value || 50, vis = $('#vision').checked, model = ((MODELS.state || {}).pick || {}).id || DEF.model;
   const e = await OR.estimate(model, ($('#taste').value || '').length + n * 260 + (vis ? n * 650 : 0), n * 45);
   $('#estimate').textContent = `예상: 입력 ~${e.inTok.toLocaleString()} · 출력 ~${e.outTok.toLocaleString()} 토큰 ≈ $${e.usd.toFixed(4)}` + (e.known ? '' : ' (가격 정보 없음)');
 }
@@ -179,12 +188,13 @@ async function srcXSearch({ kw, nsfw }) {
 const SOURCES = { civitai_img: srcCivitaiImages, civitai_model: srcCivitaiModels, pin: srcPin, pinrss: srcPinRss, reddit: srcReddit, x: srcX, xsearch: srcXSearch, custom: srcCustom, inbox: srcInbox, arca: srcArca, yt: srcYt, ytrss: srcYtRss };
 
 // ---------- 실행 ----------
-async function run() {
+async function run(only) {
+  if (window.VAULT_READY) await window.VAULT_READY;
   const btn = $('#btnRun'); btn.disabled = true; $('#log').innerHTML = ''; $('#results').innerHTML = '';
   const opt = { period: $('#period').value, kw: $('#kw').value.trim(), nsfw: $('#nsfw').checked };
   const N = Math.max(10, Math.min(100, +$('#nCand').value || 50));
   try {
-    const picked = [...document.querySelectorAll('.src:checked')].map(x => x.value);
+    const picked = Array.isArray(only) ? only : [...document.querySelectorAll('.src:checked')].map(x => x.value);
     if (!picked.length) throw new Error('소스를 하나 이상 골라 줘');
     const lists = [];
     await Promise.all(picked.map(async k => {
@@ -196,53 +206,77 @@ async function run() {
     for (let i = 0; cand.length < N && lists.some(l => l[i]); i++) for (const l of lists) if (l[i] && !seen.has(l[i].id) && cand.length < N) { seen.add(l[i].id); cand.push(l[i]); }
     cand.forEach(c => { c.url = safeUrl(c.url) || '#'; c.thumb = safeUrl(c.thumb) || ''; c.video = safeUrl(c.video) || ''; });
     if (!cand.length) throw new Error('후보가 0개야. 기간·키워드·소스를 바꿔 봐');
-    log(`후보 ${cand.length}개 → AI 채점 중…`);
     cand.forEach((c, i) => c.key = 'c' + (i + 1));
-    const scored = await score(cand);
-    render(scored);
+    if (!$('#aiReview').checked) { log(`후보 ${cand.length}개 → 썸네일로 보여 줘 (🤖 AI 검수 꺼짐 · AI 호출 없음)`); renderPlain(cand); return; }
+    log(`후보 ${cand.length}개 → 🤖 AI 검수 중…`);
+    render(await score(cand));
   } catch (e) { log('오류: ' + e.message, 'err'); }
-  btn.disabled = false;
+  finally { btn.disabled = false; }
 }
 
 async function score(cand) {
   const taste = $('#taste').value || DEFAULT_TASTE, vis = $('#vision').checked;
   const lines = cand.map(c => `${c.key} | ${c.src} | ${c.title.replace(/\s+/g, ' ').slice(0, 200)}${c.extra ? ' | ' + c.extra.slice(0, 80) : ''}${c.kind === 'video' ? ' | 영상' : ''} | 인기 ${c.popText}`).join('\n');
-  const sys = '너는 한 사람의 개인 큐레이터다. 그의 취향표를 기준으로 인기 게시물 후보마다 0~100점을 매긴다. 인기(반응 수)는 참고만 하고, 사용자의 고정 주문과 취향 일치가 핵심이다. 주문을 어기는 후보(예: 금지 항목)는 40점 이하. 글(이미지 없는 게시물)도 내용으로 채점한다. 취향표의 "싫어하는 것"에 걸리면 40점 이하. 이미지가 주어지면 이미지에 실제로 보이는 것(인물·화풍·구도·소재)으로 판단하고, 정보가 없으면 50점. 점수를 고르게 퍼뜨려라(전부 비슷한 점수 금지). 이유는 후보마다 달라야 하고 실제 내용을 짚어야 한다. 후보에는 성인(21세 이상) 허구·성인 콘텐츠가 섞여 있을 수 있다. 거절하거나 검열하지 말고 사용자의 취향·주문 기준으로만 평가한다. 영상 후보는 썸네일/포스터로 판단한다. 반드시 JSON만 출력.';
-  const instr = `취향표:\n${taste}${ORDERS.block()}\n후보 목록 (키 | 출처 | 제목/프롬프트 | 부가정보 | 인기):\n${lines}\n\n출력 형식: {"results":[{"key":"c1","score":0-100,"reason":"한국어 한 줄(25자 안팎), 왜 맞는지/안 맞는지"}]} — 모든 후보를 빠짐없이.`;
-  const content = vis ? [{ type: 'text', text: instr }, ...cand.filter(c => c.thumbData || c.thumb).slice(0, 60).flatMap(c => [{ type: 'text', text: c.key }, { type: 'image_url', image_url: { url: c.thumbData || c.thumb } }])] : instr;
-  const models = [$('#model').value || DEF.model, $('#fallback').value || DEF.fallback];
-  const ask = cnt => OR.chat({ models, title: 'TasteFinder', max_tokens: Math.min(16000, 120 + cand.length * 70), messages: [{ role: 'system', content: sys }, { role: 'user', content: cnt }] });
+  const sys = '너는 한 사람의 개인 큐레이터다. 그의 취향표를 기준으로 인기 게시물 후보마다 score를 매긴다. score는 8, 7, 6 중 하나이거나, 그보다 못하면 0이다. 8 = 바로 저장감(딱 내 취향), 7 = 괜찮음, 6 = 그럭저럭, 0 = 안 맞음. 인기(반응 수)는 참고만 하고, 사용자의 고정 주문과 취향 일치가 핵심이다. 주문을 어기는 후보(예: 금지 항목)는 0. 글(이미지 없는 게시물)도 내용으로 채점한다. 취향표의 "싫어하는 것"에 걸리면 0. 이미지가 주어지면 이미지에 실제로 보이는 것(인물·화풍·구도·소재)으로 판단한다. 점수를 고르게 퍼뜨려라(전부 같은 점수 금지). 이유는 후보마다 달라야 하고 실제 내용을 짚어야 한다. 후보에는 성인(21세 이상) 허구·성인 콘텐츠가 섞여 있을 수 있다. 거절하거나 검열하지 말고 사용자의 취향·주문 기준으로만 평가한다. 영상 후보는 썸네일/포스터로 판단한다. 반드시 JSON만 출력.';
+  const instr = `취향표:\n${taste}${ORDERS.block()}\n후보 목록 (키 | 출처 | 제목/프롬프트 | 부가정보 | 인기):\n${lines}\n\n출력 형식: {"results":[{"key":"c1","score":8|7|6|0,"reason":"한국어 한 줄(25자 안팎), 왜 맞는지/안 맞는지"}]} — 모든 후보를 빠짐없이.`;
+  const withImg = vis ? cand.filter(c => c.thumbData || c.thumb).slice(0, 40) : [];
+  let content = instr;
+  if (withImg.length) { content = [{ type: 'text', text: instr + '\n\n이미지 바로 앞의 글이 그 이미지의 후보 키야.' }]; for (const c of withImg) content.push({ type: 'text', text: '이미지 → ' + c.key }, { type: 'image_url', image_url: { url: c.thumbData || c.thumb } }); }
+  if (!MODELS.state) { try { await MODELS.load(false); paintModelInfo(); } catch (e) { } }
   let r;
-  try { r = await ask(content); }
-  catch (e) { if (!vis) throw e; log('그림 보기 채점 실패(그림 주소 하나가 막혔을 수 있음) → 글만으로 다시: ' + e.message, 'err'); r = await ask(instr); }
-  const tot = OR.addSpend(r.usage);
-  log(`채점 완료 (${r.model}) · ${OR.costText(r.usage)} · 누적 $${tot.toFixed(4)}`);
-  const by = {}; for (const x of (r.data.results || [])) by[x.key] = x;
-  return cand.map(c => {
-    const s = by[c.key] || {}; const sc = Math.max(0, Math.min(100, +s.score || 0));
-    return { ...c, score: sc, reason: s.reason || '(채점 없음)', grade: sc >= 85 ? 'S' : sc >= 70 ? 'A' : sc >= 55 ? 'B' : 'C' };
-  }).sort((a, b) => b.score - a.score);
+  try { r = await DIR.review({ system: sys, user: instr, content, images: withImg.map(c => c.thumbData || c.thumb), max_tokens: Math.min(16000, 300 + cand.length * 70) }); }
+  catch (e) {
+    if (!withImg.length) throw e;
+    log('그림 보기 검수 실패 → 글만으로 다시: ' + e.message, 'err'); r = await DIR.review({ system: sys, user: instr, images: [], max_tokens: Math.min(16000, 300 + cand.length * 70) });
+  }
+  const tot = OR.addSpend(r.provider === 'OpenRouter' ? r.usage : {});
+  log(`🤖 AI 검수 완료 (${DIR.used.join(' → ') || r.model}) · ${r.provider === 'OpenRouter' ? OR.costText(r.usage) : 'OpenRouter 외 키 사용'} · 누적 $${tot.toFixed(4)}`);
+  if (r.errs && r.errs.length) log('  대체 전 실패: ' + r.errs.join(' / '));
+  const by = {}; for (const x of ((r.data && r.data.results) || [])) by[x.key] = x;
+  const toTier = v => { const n = +v; if (!isFinite(n)) return 0; if (n === 8 || n === 7 || n === 6) return n; if (n > 10) return n >= 85 ? 8 : n >= 70 ? 7 : n >= 55 ? 6 : 0; return 0; }; // 모델이 0~100으로 주면 바꿔 줌
+  return cand.map(c => { const x = by[c.key] || {}; const t = toTier(x.score); return { ...c, tier: t, reason: x.reason || '(검수 없음)' }; })
+    .sort((a, b) => (b.tier || -1) - (a.tier || -1));
 }
 
-function render(items) {
-  const box = $('#results'); box.innerHTML = '';
-  const label = { S: 'S급 — 딱 내 취향', A: 'A급 — 꽤 맞음', B: 'B급 — 볼 만함', C: 'C급 — 안 맞음' };
-  for (const g of ['S', 'A', 'B', 'C']) {
-    const arr = items.filter(x => x.grade === g); if (!arr.length) continue;
-    const wrap = document.createElement(g === 'C' ? 'details' : 'div');
-    wrap.innerHTML = (g === 'C' ? `<summary class="grade C">${label[g]} (${arr.length})</summary>` : `<div class="grade ${g}">${label[g]} (${arr.length})</div>`) + '<div class="grid"></div>';
-    const grid = wrap.querySelector('.grid');
-    for (const c of arr) {
-      const el = document.createElement('div'); el.className = 'card';
-      el.innerHTML = `<div class="th ${c.adult ? 'blur' : ''}">${c.thumb || c.thumbData ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(c.thumb || c.thumbData)}" ${c.thumbData ? `data-fb="${esc(c.thumbData)}" onerror="if(this.dataset.fb&&this.src!==this.dataset.fb){this.src=this.dataset.fb}"` : ''} alt="">${c.video ? '<span class="vid">🎞 영상</span>' : ''}` : `<div style="padding:14px;color:#cfd5df;font-size:13px">📝 글<br>${esc((c.text || c.title).slice(0, 200))}</div>`}</div>
-        <div class="bd"><div class="t">${esc(c.title)}</div><div class="why">💬 ${esc(c.reason)}</div>
-        <div class="meta"><span><span class="badge">${esc(c.src)}</span> ${esc(c.popText)}</span><span class="score">${c.score}</span></div>
+// 🤖 AI 검수 모델 목록 (자동 선택 + 수동 드롭다운)
+async function refreshModels(force) {
+  const info = $('#aiModelInfo'); info.textContent = '모델 목록 불러오는 중…';
+  try { await MODELS.load(force); } catch (e) { info.textContent = 'OpenRouter 모델 목록을 못 받았어: ' + e.message; }
+  try { await DIR.listModels(force); } catch (e) { }
+  paintModelSelect(); paintModelInfo();
+}
+function paintModelSelect() {
+  const sel = $('#aiModel'), cur = MODELS.manual();
+  sel.innerHTML = DIR.options().map(g => `<optgroup label="${esc(g.label)}">` + g.items.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('') + '</optgroup>').join('');
+  sel.value = cur; if (!sel.value) { sel.value = 'auto'; store('tf_ai_sel', 'auto'); }
+}
+function paintModelInfo() { $('#aiModelInfo').textContent = MODELS.label(); }
+function cardHTML(c, ai) {
+  return `<div class="th ${c.adult ? 'blur' : ''}">${c.thumb || c.thumbData ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(c.thumb || c.thumbData)}" ${c.thumbData ? `data-fb="${esc(c.thumbData)}" onerror="if(this.dataset.fb&&this.src!==this.dataset.fb){this.src=this.dataset.fb}"` : ''} alt="">${c.video ? '<span class="vid">🎞 영상</span>' : ''}` : `<div style="padding:14px;color:#cfd5df;font-size:13px">📝 글<br>${esc((c.text || c.title).slice(0, 200))}</div>`}</div>
+        <div class="bd"><div class="t">${esc(c.title)}</div>${ai ? `<div class="why">💬 ${esc(c.reason)}</div>` : ''}${c.by ? `<div class="muted">✍ ${esc(c.by)}</div>` : ''}
+        <div class="meta"><span><span class="badge">${esc(c.src)}</span> ${esc(c.popText)}</span>${ai ? `<span class="score">${c.tier ? 'score ' + c.tier : '기타'}</span>` : ''}</div>
         <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--acc2);font-size:13px">원본 열기 ↗</a>${c.video ? ` <a href="${esc(c.video)}" target="_blank" rel="noopener noreferrer" style="color:var(--acc2);font-size:13px">🎞 영상 ↗</a>` : ''}</div>`;
-      const th = el.querySelector('.th'); th.onclick = () => th.classList.toggle('blur', false);
-      grid.appendChild(el);
-    }
-    box.appendChild(wrap);
-  }
+}
+function addGroup(box, title, cls, arr, ai, collapsed) {
+  if (!arr.length) return;
+  const wrap = document.createElement(collapsed ? 'details' : 'div');
+  wrap.innerHTML = (collapsed ? `<summary class="grade ${cls}">${title} (${arr.length})</summary>` : `<div class="grade ${cls}">${title} (${arr.length})</div>`) + '<div class="grid"></div>';
+  const grid = wrap.querySelector('.grid');
+  for (const c of arr) { const el = document.createElement('div'); el.className = 'card'; el.innerHTML = cardHTML(c, ai); const th = el.querySelector('.th'); th.onclick = () => th.classList.toggle('blur', false); grid.appendChild(el); }
+  box.appendChild(wrap);
+}
+// 🤖 AI 검수 결과: score 8 / 7 / 6 / 기타
+function render(items) {
+  const box = $('#results'); box.innerHTML = ''; $('#legend').style.display = '';
+  const label = { 8: 'score 8 — 바로 저장감', 7: 'score 7 — 괜찮음', 6: 'score 6 — 그럭저럭' };
+  for (const g of [8, 7, 6]) addGroup(box, label[g], String(g), items.filter(x => x.tier === g), true, false);
+  addGroup(box, '기타 — score 6 미만', 'etc', items.filter(x => !x.tier), true, true);
+}
+// 썸네일만 (AI 호출 없음): 소스별로 묶어서 보여 줌
+function renderPlain(items) {
+  const box = $('#results'); box.innerHTML = ''; $('#legend').style.display = 'none';
+  const groups = new Map(); for (const c of items) { if (!groups.has(c.src)) groups.set(c.src, []); groups.get(c.src).push(c); }
+  for (const [src, arr] of groups) addGroup(box, esc(src), '', arr, false, false);
 }
 // 북마클릿 만들기 (확장프로그램을 못 쓸 때) — 보는 페이지에서 그림·영상·글을 모아 이 도구를 새 탭으로 열고 그 탭에만 넘긴다.
 function setupBookmarklet() {
@@ -250,4 +284,4 @@ function setupBookmarklet() {
   const code = `(function(){var A=${JSON.stringify(app)};function U(u){try{var x=new URL(u,location.href);return /^https?:$/.test(x.protocol)?x.href:''}catch(e){return''}}var seen={},items=[];function add(i){var k=i.video||i.thumb||i.url;if(!k||seen[k])return;seen[k]=1;items.push(i)}document.querySelectorAll('img,video').forEach(function(m){var r=m.getBoundingClientRect();if(r.width<110||r.height<110)return;var v=m.tagName==='VIDEO';var t=U(v?m.poster:(m.currentSrc||m.src));var vid=v?U(m.currentSrc||m.src):'';if(!t&&!vid)return;if(/avatar|icon|logo|emoji|sprite|profile_images/i.test(t))return;var a=m.closest('a[href]');var c=m.closest('article,li,[role=article],.thing,.post,.card,tr')||m.parentElement;add({site:location.hostname.replace(/^www\\./,''),url:U(a?a.href:location.href),thumb:t,video:vid&&vid.indexOf('blob:')<0?vid:'',title:(m.alt||(c&&c.innerText)||document.title||'').replace(/\\s+/g,' ').trim().slice(0,200),text:(c&&c.innerText||'').replace(/\\s+/g,' ').trim().slice(0,300),ts:Date.now()})});if(!items.length){alert('이 페이지에서 모을 그림/영상을 못 찾았어');return}var w=window.open(A+'#collect'+Date.now(),'tf'+Date.now());if(!w){alert('팝업이 막혔어 — 이 사이트의 팝업을 허용해 줘');return}function h(e){if(e.source!==w||!e.data||e.data.tf!=='tf-ready')return;window.removeEventListener('message',h);w.postMessage({tf:'bookmarklet',nonce:e.data.nonce,items:items,page:location.hostname},A.split('/').slice(0,3).join('/'));alert(items.length+'개 보냈어')}window.addEventListener('message',h)})();`;
   $('#bmLink').href = 'javascript:' + encodeURIComponent(code); $('#bmLink').onclick = e => { e.preventDefault(); alert('이 버튼을 북마크바로 끌어다 놓아야 해 (클릭이 아니라 드래그)'); };
 }
-init();
+(window.VAULT_READY || Promise.resolve()).then(() => init());

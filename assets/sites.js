@@ -28,7 +28,7 @@ const SITES = {
   }
 };
 const safeUrl = (u, base) => { try { const x = new URL(String(u || '').trim(), base); return (x.protocol === 'https:' || x.protocol === 'http:') ? x.toString() : ''; } catch (e) { return ''; } };
-async function relayToken() { const k = getKey('openrouter'); if (!k) throw new Error('🔐 중계(/fetch)를 쓰려면 금고를 열어 줘 (또는 OpenRouter 키를 넣어 줘)'); const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tfrelay:' + k)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+async function relayToken() { if (window.VAULT_READY) await window.VAULT_READY; const k = getKey('openrouter'); if (!k) throw new Error('🔐 중계(/fetch)를 쓰려면 금고를 열어 줘 (또는 OpenRouter 키를 넣어 줘)'); const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tfrelay:' + k)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
 
 // 가져오기: 직접(CORS 되면) → 안 되면 중계 /fetch (내가 추가한 호스트만)
 async function siteFetch(site, url, allHosts) {
@@ -185,11 +185,12 @@ async function srcInbox({ kw }) {
 // ---- 🌐 내 사이트 UI ----
 function paintSites() {
   const box = document.getElementById('siteList'); if (!box) return; const a = SITES.list();
-  box.innerHTML = a.length ? a.map(s => `<div class="siterow" data-id="${esc(s.id)}"><label class="chip" style="margin:0"><input type="checkbox" class="stog" ${s.on ? 'checked' : ''}> ${esc(s.name)}</label><span class="muted sturl">${esc(s.url)}</span><span class="badge">${esc(s.type)}</span>${s.adult ? '<span class="badge">🔞</span>' : ''}<button class="ghost stest">시험</button><button class="ghost sdel">삭제</button></div>`).join('') : '<p class="muted">아직 없어. 아래에서 추가해 줘.</p>';
+  box.innerHTML = a.length ? a.map(s => `<div class="siterow" data-id="${esc(s.id)}"><label class="chip" style="margin:0"><input type="checkbox" class="stog" ${s.on ? 'checked' : ''}> ${esc(s.name)}</label><span class="muted sturl">${esc(s.url)}</span><span class="badge">${esc(s.type)}</span>${s.adult ? '<span class="badge">🔞</span>' : ''}<button class="sview">▶ 보기</button><button class="ghost stest">시험</button><button class="ghost sdel">삭제</button></div>`).join('') : '<p class="muted">아직 없어. 아래에서 추가해 줘.</p>';
   box.querySelectorAll('.siterow').forEach(r => {
     const id = r.dataset.id;
     r.querySelector('.stog').onchange = e => SITES.toggle(id, e.target.checked);
     r.querySelector('.sdel').onclick = () => { SITES.remove(id); paintSites(); };
+    r.querySelector('.sview').onclick = () => { const all = SITES.list(); SITES.save(all.map(x => ({ ...x, on: x.id === id }))); paintSites(); run(['custom']).then(() => { SITES.save(all); paintSites(); }); };
     r.querySelector('.stest').onclick = async ev => {
       const s = SITES.list().find(x => x.id === id), b = ev.target; b.disabled = true; const m = document.getElementById('siteMsg');
       try { const kw = document.getElementById('kw').value.trim(); const r2 = await fetchSite(s, kw, SITES.list().filter(x => x.on || x.id === id).map(SITES.host)); m.className = 'muted'; m.textContent = `✓ ${s.name}: ${r2.items.length}개 (${r2.type} · ${r2.via})` + (r2.items[0] ? ' · 첫 항목: ' + r2.items[0].title.slice(0, 60) : ''); }
