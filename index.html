@@ -12,9 +12,13 @@
 .vid{position:absolute;right:6px;bottom:6px;background:#000b;color:#fff;border-radius:6px;padding:1px 7px;font-size:12px}
 .help ol{margin:6px 0 6px 18px;padding:0;line-height:1.7}.help code{background:#1b2230;border-radius:5px;padding:1px 5px}
 .bm{display:inline-block;background:var(--acc);color:#1a1400;border-radius:8px;padding:6px 12px;font-weight:700;text-decoration:none}
+ .chip .sgo{cursor:pointer}.chip .sgo:hover{text-decoration:underline;color:var(--acc)}
+ .legend{margin:10px 2px;font-size:14px}.legend .grade{display:inline;font-size:14px;margin:0}
+ .grade.\38 {color:var(--s)}.grade.\37 {color:var(--a)}.grade.\36 {color:var(--b)}.grade.etc{color:var(--muted)}
+ .aitog{border:1px solid var(--acc)}
 </style>
 </head><body>
-<header><h1>⛏ 그림발굴하기 툴<small>Civitai·X·Pinterest·Reddit·arca·YouTube + 내 사이트 + 로그인 화면 수집 → 내 취향·주문 기준 S/A/B</small></h1>
+<header><h1>⛏ 그림발굴하기 툴<small>Civitai·X·Pinterest·Reddit·arca·YouTube + 내 사이트 + 로그인 화면 수집 → 썸네일 보기 · 🤖 AI 검수(선택) score 8/7/6</small></h1>
 <button class="ghost" id="btnSettings">⚙️ 설정</button></header>
 <main>
 <section class="panel drawer" id="settings">
@@ -24,14 +28,13 @@
     <label>OpenRouter 키</label><input type="password" id="orKey" placeholder="sk-or-..." autocomplete="off">
     <label>Civitai 키 (선택)</label><input type="password" id="civKey" autocomplete="off" placeholder="없어도 됨">
   </details>
+  <label>🤖 AI 검수 모델 (수동 고정 · 기본은 자동)</label>
+  <div class="row" style="align-items:center"><select id="aiModel" style="flex:3"></select><button class="ghost" id="aiRefresh" style="flex:0 0 auto">🔄 모델 목록 새로고침</button></div>
+  <p class="muted" id="aiModelInfo"></p>
   <div class="row">
-    <div><label>모델 (주)</label><input type="text" id="model" list="modelList"></div>
-    <div><label>무료 대체 모델 (주 모델 실패 시)</label><input type="text" id="fallback" list="modelList"></div>
+    <div><label>자동 선택 값 상한 — 입력 ($/M 토큰)</label><input type="number" id="capIn" step="0.1" min="0.05"></div>
+    <div><label>자동 선택 값 상한 — 출력 ($/M 토큰)</label><input type="number" id="capOut" step="0.1" min="0.05"></div>
   </div>
-  <datalist id="modelList">
-    <option value="google/gemini-2.5-flash-lite"><option value="mistralai/mistral-small-3.2-24b-instruct"><option value="deepseek/deepseek-v3.2">
-    <option value="google/gemma-4-26b-a4b-it:free"><option value="nvidia/nemotron-3.5-super-vl:free"><option value="google/gemma-4-31b-it:free">
-  </datalist>
   <div class="row">
     <div><label>중계 주소 (arca · YouTube · Pinterest · X검색)</label><input type="text" id="relay"></div>
     <div><label>세션 지출 한도 ($)</label><input type="number" id="cap" step="0.1" min="0"></div>
@@ -103,20 +106,20 @@
     <div><label>키워드 (선택 · Pinterest·YouTube·X검색은 필요)</label><input type="text" id="kw" placeholder="예: oil painting woman, 유화, ukiyo-e"></div>
     <div><label>후보 수</label><input type="number" id="nCand" value="50" min="10" max="100"></div>
   </div>
-  <label>소스 <span class="muted">(그림 + 글)</span></label>
+  <label>소스 <span class="muted">(그림 + 글 · <b>소스 이름을 누르면 그 소스만 바로 보여 줘</b> · 체크는 여러 개 골라 ▶ 발굴 시작)</span></label>
   <div class="chips">
-    <label class="chip"><input type="checkbox" class="src" value="civitai_img" checked> Civitai 그림</label>
-    <label class="chip"><input type="checkbox" class="src" value="civitai_model"> Civitai 모델</label>
-    <label class="chip"><input type="checkbox" class="src" value="pin" checked> Pinterest 검색 <span class="badge">중계</span></label>
-    <label class="chip"><input type="checkbox" class="src" value="pinrss"> Pinterest 보드 <span class="badge">중계</span></label>
-    <label class="chip"><input type="checkbox" class="src" value="reddit" checked> Reddit 그림·글</label>
-    <label class="chip"><input type="checkbox" class="src" value="x" checked> X 게시물 (링크 목록)</label>
-    <label class="chip"><input type="checkbox" class="src" value="xsearch"> X 검색 <span class="badge">중계·X키</span></label>
-    <label class="chip"><input type="checkbox" class="src" value="arca"> arca.live 념글 <span class="badge">중계</span></label>
-    <label class="chip"><input type="checkbox" class="src" value="yt"> YouTube 검색 <span class="badge">중계</span></label>
-    <label class="chip"><input type="checkbox" class="src" value="ytrss"> YouTube 채널 <span class="badge">중계</span></label>
-    <label class="chip"><input type="checkbox" class="src" value="custom" checked> 🌐 내 사이트 (켜 둔 것 전부)</label>
-    <label class="chip"><input type="checkbox" class="src" value="inbox" checked> 📥 수집함 (로그인 화면에서 모은 것)</label>
+    <label class="chip"><input type="checkbox" class="src" value="civitai_img" checked> <span class="sgo">Civitai 그림</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="civitai_model"> <span class="sgo">Civitai 모델</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="pin" checked> <span class="sgo">Pinterest 검색</span> <span class="badge">중계</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="pinrss"> <span class="sgo">Pinterest 보드</span> <span class="badge">중계</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="reddit" checked> <span class="sgo">Reddit 그림·글</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="x" checked> <span class="sgo">X 게시물 (링크 목록)</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="xsearch"> <span class="sgo">X 검색</span> <span class="badge">중계·X키</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="arca"> <span class="sgo">arca.live 념글</span> <span class="badge">중계</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="yt"> <span class="sgo">YouTube 검색</span> <span class="badge">중계</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="ytrss"> <span class="sgo">YouTube 채널</span> <span class="badge">중계</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="custom" checked> <span class="sgo">🌐 내 사이트 (켜 둔 것 전부)</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="inbox" checked> <span class="sgo">📥 수집함 (로그인 화면에서 모은 것)</span></label>
   </div>
   <p class="muted" id="inboxInfo" style="margin:6px 0 0"></p>
   <details style="margin-top:8px"><summary>소스별 목록 설정</summary>
@@ -132,14 +135,17 @@
     <textarea id="xLinks" placeholder="https://x.com/user/status/1234567890"></textarea>
   </details>
   <div class="row" style="margin-top:12px;align-items:center">
+    <label class="chip aitog" style="flex:0 0 auto"><input type="checkbox" id="aiReview"> 🤖 AI 검수 (기본 꺼짐 · 끄면 AI 호출 없이 썸네일만)</label>
     <label class="chip" style="flex:0 0 auto"><input type="checkbox" id="nsfw" checked> 🔞 NSFW 모드 (기본 켜짐)</label>
     <label class="chip" style="flex:0 0 auto"><input type="checkbox" id="blur" checked> 🫥 성인 썸네일 흐리게 (눌러서 보기)</label>
     <div class="muted" id="estimate" style="flex:2"></div>
     <button id="btnRun" style="flex:0 0 auto">▶ 발굴 시작</button>
+    <span class="muted" id="aiHint" style="flex:0 0 auto"></span>
   </div>
   <div id="log"></div>
 </section>
 
+<div id="legend" class="legend" style="display:none"><b>🤖 AI 검수 기준</b> · <span class="grade 8">score 8</span> 바로 저장감 · <span class="grade 7">score 7</span> 괜찮음 · <span class="grade 6">score 6</span> 그럭저럭 · <span class="muted">6 미만은 “기타”</span></div>
 <section id="results"></section>
 <p class="muted" style="text-align:center">AI 채점은 참고용 · 그림·글은 실행할 때 원 사이트에서 바로 불러오고, 이 사이트에는 저장하지 않음 · 🔞 성인(21+) 허구 콘텐츠는 개인용</p>
 </main>
@@ -148,6 +154,8 @@
 <script src="assets/spend.js"></script>
 <script src="assets/orders.js"></script>
 <script src="assets/or.js"></script>
+<script src="assets/models.js"></script>
+<script src="assets/director.js"></script>
 <script src="assets/sites.js"></script>
 <script src="assets/app.js"></script>
 </body></html>
