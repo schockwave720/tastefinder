@@ -5,8 +5,16 @@
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⛏</text></svg>">
 <link rel="stylesheet" href="assets/style.css">
+<style>
+.siterow{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-bottom:1px solid var(--line)}.siterow .sturl{flex:1;min-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.siterow button{padding:3px 10px;font-size:12px}
+.noblur .card .th.blur img{filter:none}.noblur .card .th.blur::after{display:none}
+.vid{position:absolute;right:6px;bottom:6px;background:#000b;color:#fff;border-radius:6px;padding:1px 7px;font-size:12px}
+.help ol{margin:6px 0 6px 18px;padding:0;line-height:1.7}.help code{background:#1b2230;border-radius:5px;padding:1px 5px}
+.bm{display:inline-block;background:var(--acc);color:#1a1400;border-radius:8px;padding:6px 12px;font-weight:700;text-decoration:none}
+</style>
 </head><body>
-<header><h1>⛏ 그림발굴하기 툴<small>Civitai·X·Pinterest·Reddit·arca·YouTube 인기 그림과 글 → 내 취향·주문 기준 S/A/B</small></h1>
+<header><h1>⛏ 그림발굴하기 툴<small>Civitai·X·Pinterest·Reddit·arca·YouTube + 내 사이트 + 로그인 화면 수집 → 내 취향·주문 기준 S/A/B</small></h1>
 <button class="ghost" id="btnSettings">⚙️ 설정</button></header>
 <main>
 <section class="panel drawer" id="settings">
@@ -45,6 +53,51 @@
 </section>
 
 <section class="panel">
+  <h2>🌐 내 사이트 <span class="muted">(내가 더 찾고 싶은 곳 · 이 기기에만 저장)</span></h2>
+  <div id="siteList"></div>
+  <details style="margin-top:8px" open><summary>＋ 사이트 추가</summary>
+    <div class="row">
+      <div><label>이름</label><input type="text" id="sName" placeholder="예: 내 갤러리"></div>
+      <div style="flex:3"><label>주소 — 검색 주소는 키워드 자리에 <code>{q}</code>, 피드(RSS/JSON)는 그대로</label><input type="text" id="sUrl" placeholder="https://example.com/search?q={q}  또는  https://example.com/feed.xml"></div>
+    </div>
+    <div class="row">
+      <div><label>종류</label><select id="sType"><option value="auto">자동 판별</option><option value="html">페이지(HTML) — 그림 링크 긁기</option><option value="rss">RSS / Atom</option><option value="json">JSON (booru·API·JSON Feed)</option></select></div>
+      <div><label>접속</label><select id="sVia"><option value="auto">자동 (직접 → 안 되면 중계)</option><option value="direct">직접만</option><option value="relay">중계만</option></select></div>
+      <div><label>기본 검색어 ({q}인데 키워드가 비었을 때)</label><input type="text" id="sDefq" placeholder="선택"></div>
+      <div><label>&nbsp;</label><label class="chip" style="margin:0"><input type="checkbox" id="sAdult" checked> 🔞 성인 사이트</label></div>
+    </div>
+    <div class="row" style="margin-top:8px;align-items:center"><button id="siteAdd" style="flex:0 0 auto">추가</button><span id="siteMsg" class="muted" style="flex:3"></span></div>
+  </details>
+  <details style="margin-top:8px"><summary>📤 내보내기 / 📥 가져오기 (JSON)</summary>
+    <div class="row" style="align-items:center"><button class="ghost" id="siteExport" style="flex:0 0 auto">내려받기 (.json)</button><input type="file" id="siteImportFile" accept=".json,application/json"></div>
+    <textarea id="siteImportText" placeholder='{"sites":[{"name":"…","url":"https://…{q}…","type":"auto"}]} 를 붙여넣고 아래 버튼' style="min-height:70px;margin-top:8px"></textarea>
+    <button class="ghost" id="siteImportBtn" style="margin-top:6px">붙여넣은 JSON 가져오기</button>
+  </details>
+  <p class="muted">직접 못 읽는 사이트(CORS)는 중계 <code>/fetch</code>가 대신 읽어 — <b>내가 추가한 사이트의 도메인만</b>, 금고를 연 상태에서만 돼. 로그인이 필요한 화면은 아래 📥 수집기로.</p>
+</section>
+
+<section class="panel help">
+  <h2>📥 로그인한 화면에서 수집하기 <span class="muted">(그림발굴 수집기 · 크롬 확장프로그램)</span></h2>
+  <p>이 페이지는 내 로그인(쿠키)을 쓸 수 없어. 그래서 <b>이미 로그인된 탭</b>에서 확장프로그램이 화면에 보이는 그림·영상·글·작성자·링크를 모아서 <b>이 탭으로만</b> 보내. 쿠키·토큰은 브라우저 밖으로 안 나가고, 중계에도 안 보내.</p>
+  <details open><summary>설치 (크롬 / 엣지 / 브레이브)</summary>
+    <ol>
+      <li><a id="extZip" href="downloads/collector.zip" download style="color:var(--acc2)">⬇ collector.zip 내려받기</a> → <b>새 폴더에 압축을 풀어</b> (그 폴더 바로 안에 <code>manifest.json</code>이 보여야 해).</li>
+      <li>주소창에 <code>chrome://extensions</code> 입력 → 오른쪽 위 <b>개발자 모드</b> 켜기.</li>
+      <li><b>압축해제된 확장 프로그램을 로드합니다</b> 클릭 → 푼 폴더 선택. (zip 파일을 그 화면에 끌어다 놓아도 설치되는 크롬 버전이 있어. 안 되면 위 방법으로.)</li>
+      <li>툴바의 퍼즐 아이콘에서 <b>그림발굴 수집기</b>를 📌 고정.</li>
+      <li>X · Pinterest · arca.live · Reddit · Pixiv · Civitai 등 <b>로그인된 페이지</b>를 열고 아이콘 → <b>지금 이 페이지 수집</b> 또는 <b>스크롤하며 수집</b>.</li>
+      <li>이 탭(그림발굴하기 툴)을 열어 두면 바로 📥 수집함에 쌓여. ▶ 발굴 시작을 누르면 다른 소스와 같이 채점돼.</li>
+    </ol>
+    <p class="muted">“이 사이트 자동 수집”을 켜면 그 사이트에서 스크롤할 때마다 알아서 모아. 수집함은 확장프로그램 안(이 기기)에만 있고, 비우기 버튼으로 지울 수 있어.</p>
+  </details>
+  <details><summary>확장프로그램을 못 쓸 때: 북마클릿</summary>
+    <p>아래 버튼을 <b>북마크바로 끌어다 놓아</b>. 수집하고 싶은 페이지에서 그 북마크를 누르면 이 도구가 새 탭으로 열리면서 항목이 넘어와. (사이트 보안 설정(CSP)이 막으면 안 될 수 있어 — 그땐 확장프로그램을 써.)</p>
+    <p><a class="bm" id="bmLink" href="#">⛏ 그림발굴 수집(북마클릿)</a></p>
+  </details>
+  <div class="row" style="align-items:center"><button class="ghost" id="inboxClear" style="flex:0 0 auto">📥 수집함 비우기</button><span class="muted">성인(21+) 사이트의 로그인 화면은 내 기기 안에서만 처리돼.</span></div>
+</section>
+
+<section class="panel">
   <div class="row">
     <div><label>기간</label><select id="period"><option value="Day">오늘</option><option value="Week" selected>이번 주</option><option value="Month">이번 달</option></select></div>
     <div><label>키워드 (선택 · Pinterest·YouTube·X검색은 필요)</label><input type="text" id="kw" placeholder="예: oil painting woman, 유화, ukiyo-e"></div>
@@ -62,7 +115,10 @@
     <label class="chip"><input type="checkbox" class="src" value="arca"> arca.live 념글 <span class="badge">중계</span></label>
     <label class="chip"><input type="checkbox" class="src" value="yt"> YouTube 검색 <span class="badge">중계</span></label>
     <label class="chip"><input type="checkbox" class="src" value="ytrss"> YouTube 채널 <span class="badge">중계</span></label>
+    <label class="chip"><input type="checkbox" class="src" value="custom" checked> 🌐 내 사이트 (켜 둔 것 전부)</label>
+    <label class="chip"><input type="checkbox" class="src" value="inbox" checked> 📥 수집함 (로그인 화면에서 모은 것)</label>
   </div>
+  <p class="muted" id="inboxInfo" style="margin:6px 0 0"></p>
   <details style="margin-top:8px"><summary>소스별 목록 설정</summary>
     <div class="row">
       <div><label>Reddit 서브레딧 (쉼표)</label><input type="text" id="subs"></div>
@@ -76,7 +132,8 @@
     <textarea id="xLinks" placeholder="https://x.com/user/status/1234567890"></textarea>
   </details>
   <div class="row" style="margin-top:12px;align-items:center">
-    <label class="chip" style="flex:0 0 auto"><input type="checkbox" id="nsfw"> 🔞 NSFW 포함 (기본 꺼짐 · 흐리게 표시)</label>
+    <label class="chip" style="flex:0 0 auto"><input type="checkbox" id="nsfw" checked> 🔞 NSFW 모드 (기본 켜짐)</label>
+    <label class="chip" style="flex:0 0 auto"><input type="checkbox" id="blur" checked> 🫥 성인 썸네일 흐리게 (눌러서 보기)</label>
     <div class="muted" id="estimate" style="flex:2"></div>
     <button id="btnRun" style="flex:0 0 auto">▶ 발굴 시작</button>
   </div>
@@ -84,12 +141,13 @@
 </section>
 
 <section id="results"></section>
-<p class="muted" style="text-align:center">AI 채점은 참고용 · 그림·글은 실행할 때 원 사이트에서 바로 불러오고, 이 사이트에는 저장하지 않음</p>
+<p class="muted" style="text-align:center">AI 채점은 참고용 · 그림·글은 실행할 때 원 사이트에서 바로 불러오고, 이 사이트에는 저장하지 않음 · 🔞 성인(21+) 허구 콘텐츠는 개인용</p>
 </main>
 <script src="assets/keys.enc.js"></script>
 <script src="assets/vault.js"></script>
 <script src="assets/spend.js"></script>
 <script src="assets/orders.js"></script>
 <script src="assets/or.js"></script>
+<script src="assets/sites.js"></script>
 <script src="assets/app.js"></script>
 </body></html>

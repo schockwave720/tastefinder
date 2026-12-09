@@ -1,6 +1,6 @@
 # ⛏ 그림발굴하기 툴 (tastefinder)
 
-Civitai · X · Pinterest · Reddit · arca.live · YouTube에서 인기 그림과 글을 모아. AI가 **내 취향표 + 📝 내 주문**을 기준으로 S/A/B/C 등급을 매겨 줘. 유튜브도사의 "천기누설 소재 탐색기"를 내 용도로 바꾼 거야.
+Civitai · X · Pinterest · Reddit · arca.live · YouTube에서 인기 그림과 글을 모으고, **내가 추가한 사이트**와 **로그인한 화면에서 수집한 것**까지 같이 채점해. AI가 **내 취향표 + 📝 내 주문**을 기준으로 S/A/B/C 등급을 매겨 줘. 유튜브도사의 "천기누설 소재 탐색기"를 내 용도로 바꾼 거야.
 
 - 기간, 키워드, 소스를 골라 ▶ 발굴 시작을 누르면 소스마다 고르게 섞어서 후보 약 50개를 모아.
 - 채점은 OpenRouter를 브라우저에서 바로 불러.
@@ -9,6 +9,7 @@ Civitai · X · Pinterest · Reddit · arca.live · YouTube에서 인기 그림�
 - **📝 내 주문**은 항상 지킬 지시야. 이 기기에 저장되고, 채점할 때마다 최우선으로 들어가.
   - 기본값: 21세 이상만, 3D·유치한 그림체 금지, 검고 굵은 곱슬 음모, preset21, NAI 문법.
 - 💸 **세션 한도**(기본 $1)를 넘으면 유료 호출을 막아.
+- 🔞 **NSFW 모드는 기본 켜짐**이야(성인 21세 이상 허구 콘텐츠, 개인용). 🫥 성인 썸네일은 기본으로 흐리게 나오고 누르면 보여. 흐림은 옆 체크박스로 끌 수 있어.
 
 ## 소스
 | 소스 | 방식 | 중계 |
@@ -20,9 +21,37 @@ Civitai · X · Pinterest · Reddit · arca.live · YouTube에서 인기 그림�
 | Pinterest 검색 | 키 없는 공개 검색 | **씀** (`/pin`) |
 | Pinterest 보드 RSS | `사용자/보드` 목록 | **씀** (`/pinrss`) |
 | arca.live 념글 | 페이지 읽기 (가끔 403·429) | **씀** (`/arca`) |
+| 🌐 내 사이트 | 직접 → 안 되면 중계 `/fetch` | 필요할 때만 (**/fetch**) |
+| 📥 수집함 | 확장프로그램/북마클릿 → 이 탭 (postMessage) | **안 씀** |
 | YouTube 검색·채널 RSS | 페이지 읽기 | **씀** (`/yt`, `/ytrss`) |
 
 - Reddit 직접 API와 X 공개 타임라인은 서버(클라우드)에서 부르면 403·429로 막혀서 위 방식으로 바꿨어.
+
+## 🌐 내 사이트 (직접 추가)
+- 🌐 내 사이트 패널에서 **이름 · 주소 · 종류**를 넣고 추가해. 이 기기(localStorage)에 저장되고, 사이트마다 **켜기/끄기**, **시험**, **삭제**가 있어.
+  - 검색 주소는 키워드 자리에 `{q}`를 넣어(예: `https://example.com/search?q={q}`). 피드는 주소 그대로 넣어.
+  - 종류: 페이지(HTML, 그림 링크를 긁어 옴) · RSS/Atom · JSON(booru·API·JSON Feed) · 자동 판별.
+  - 접속: 자동(직접 → 안 되면 중계) · 직접만 · 중계만. 🔞 성인 사이트로 표시하면 썸네일을 흐리게 해.
+  - 📤 내보내기/📥 가져오기는 JSON 파일이나 붙여넣기로 돼.
+- 결과는 다른 소스와 똑같이 썸네일을 보고(비전) **내 취향 + 📝 내 주문**으로 채점돼서 S/A/B/C로 나와.
+- **중계 `/fetch`**는 열린 프록시가 아니야: ① 허용 출처(github.io·localhost)에서만, ② 금고를 연 상태에서 계산한 토큰(`sha256('tfrelay:'+OpenRouter 키)`)이 Worker 비밀값 `FETCH_TOKEN`과 같아야 하고, ③ **내가 추가한 사이트의 도메인**(`hosts=`)에 있는 https 공개 도메인만 돼. IP 주소·localhost·사설 주소는 막고, 리다이렉트도 매번 다시 검사해.
+- 로그인이 필요한 화면은 이 방식으로는 못 읽어(쿠키가 없어). 아래 확장프로그램을 써.
+
+## 📥 로그인한 화면 수집 — 그림발굴 수집기 (크롬 확장프로그램)
+이 페이지(정적 사이트)는 내 로그인 쿠키를 쓸 수 없어서, **이미 로그인된 탭**에서 확장프로그램이 화면에 보이는 것을 모아 이 도구 탭으로만 보내.
+- 모으는 것: 그림 주소, 영상(영상 주소 또는 포스터 + 글 링크), 글, 작성자, 링크. X·Pinterest·arca.live·Reddit(old·new)·Pixiv는 전용 규칙이 있고, 그 밖의 사이트(Civitai 등)는 일반 규칙으로 큰 그림·영상마다 카드를 찾아.
+- **설치 (크롬 / 엣지 / 브레이브)**
+  1. `downloads/collector.zip`을 내려받아 **새 폴더에 풀어**. 그 폴더 바로 안에 `manifest.json`이 있어야 해. (저장소의 `extension/` 폴더를 그대로 써도 돼.)
+  2. 주소창에 `chrome://extensions` → 오른쪽 위 **개발자 모드** 켜기.
+  3. **압축해제된 확장 프로그램을 로드합니다** → 푼 폴더 선택. (zip을 그 화면에 끌어다 놓아도 되는 크롬 버전이 있어.)
+  4. 퍼즐 아이콘에서 **그림발굴 수집기**를 📌 고정.
+  5. 로그인된 페이지에서 아이콘 → **지금 이 페이지 수집** 또는 **스크롤하며 수집**(무한 스크롤). 아이콘을 누르면 바로 한 번 수집돼.
+  6. 이 도구 탭을 열어 두면 📥 수집함에 바로 쌓이고, ▶ 발굴 시작이 다른 소스와 같이 채점해. “이 사이트 자동 수집”을 켜면 스크롤할 때마다 알아서 모아.
+- **프라이버시**: 쿠키·토큰은 읽지도 보내지도 않아. 중계에도 아무것도 안 보내. 수집한 항목은 확장프로그램 안(이 기기)의 수집함과 이 도구 탭으로만 가고, 비우기 버튼으로 지울 수 있어.
+  - 이 도구 탭과는 `window.postMessage`로만 통신해. 같은 창 + 같은 출처(`schockwave720.github.io` 또는 localhost)에서 온 메시지만 받아.
+  - 로그인해야 보이는 썸네일은 확장프로그램이 이 브라우저로 받아 작은 JPEG(384px)로 만들어 같이 보내. 그래서 채점할 때 그림을 볼 수 있어. (그림 서버가 핫링크를 막으면 그 페이지 주소를 Referer로 달아서 받아.)
+- **북마클릿(예비)**: 이 도구의 “북마클릿” 버튼을 북마크바로 끌어다 놓고, 수집할 페이지에서 누르면 이 도구가 새 탭으로 열리며 항목이 넘어와. 새 탭이 열 때 만든 난수와 `window.opener` 확인을 통과한 것만 받아. 사이트의 보안 설정(CSP)이 막으면 안 될 수 있어.
+- 다시 만들기: `extension/` 폴더를 zip으로 묶되 `manifest.json`이 zip 맨 위에 오게 해.
 
 ## 🔐 키
 - `assets/keys.enc.js`에는 **암호문만** 있어. SOAP와 같은 방식이야(PBKDF2-SHA256 31만 회 + AES-GCM-256).
@@ -34,9 +63,10 @@ Civitai · X · Pinterest · Reddit · arca.live · YouTube에서 인기 그림�
 ## 중계 (relay/)
 - `relay/worker.js`는 Cloudflare Worker `tastefinder-relay`야. `https://tastefinder-relay.schockwave719.workers.dev`에 배포돼 있어.
 - 허용 출처는 `schockwave720.github.io`와 localhost뿐이고, 허용한 사이트만 읽어.
+- `/fetch`는 위 “내 사이트” 규칙대로만 읽어. 비밀값 `FETCH_TOKEN`이 없으면 꺼져 있어.
 - `/media`는 생성 결과 파일을 대신 받아 주는 곳이야. 허용된 출처에서 허용된 CDN을 부를 때만 써.
-- 비밀값: `X_BEARER`(선택). 넣으면 X 검색이 켜져.
-- 다시 배포하려면 `node relay/mkdeploy.mjs`로 Cloudflare API 코드를 만들어. 로컬에서 시험하려면 `node relay/dev_server.mjs`를 실행해(포트 8787).
+- 비밀값: `X_BEARER`(선택, 넣으면 X 검색이 켜져), `FETCH_TOKEN`(`/fetch`용 — 아래 명령이 만들어 줘).
+- 다시 배포하려면 `FETCH_TOKEN=<sha256 16진수> node relay/mkdeploy.mjs > /tmp/deploy.js`로 Cloudflare API 코드를 만들어(토큰은 저장소에 안 남기고, 파일은 쓰고 바로 지워). 로컬에서 시험하려면 `node relay/dev_server.mjs`를 실행해(포트 8787).
 
 ## 올릴 파일
-`index.html`, `taste.json`, `assets/`, `relay/`, `README.md`, `.gitignore`. `proof/`는 올리지 않아.
+`index.html`, `taste.json`, `assets/`, `relay/`, `extension/`, `downloads/collector.zip`, `README.md`, `.gitignore`. `proof/`는 올리지 않아.
