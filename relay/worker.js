@@ -9,15 +9,17 @@
 //   GET /pin?q=검색어                                   → {items:[...]}  (Pinterest 검색, 키 없음)
 //   GET /pinrss?user=schockwave719&board=fyhov          → {items:[...]}  (Pinterest 사용자·보드 RSS)
 //   GET /x?user=NASA                                    → {items:[...]}  (X 공개 타임라인, 키 없음)
+//   GET /fetch?url=…&hosts=a.com,b.com (+헤더 X-Relay-Token)  → {ok,status,finalUrl,contentType,text}  (내 사이트 관리자용: 토큰 + 내가 추가한 호스트만)
 //   GET /xsearch?q=…                                    → {items:[...]}  (X API 최근 검색 — Worker 비밀값 X_BEARER 있을 때만)
 const ORIGIN_OK = /^(https:\/\/schockwave720\.github\.io|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?)$/;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131 Safari/537.36';
 
+const tokEq = (a, b) => { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
 const MEDIA_HOSTS = ['wavespeed.ai', 'cloudfront.net', 'x.ai', 'hf.space', 'huggingface.co', 'novelai.net', 'r2.cloudflarestorage.com', 'r2.dev', 'googleapis.com', 'meta.ai', 'fbcdn.net'];
 function cors(origin) {
   return {
     'Access-Control-Allow-Origin': ORIGIN_OK.test(origin || '') ? origin : 'https://schockwave720.github.io',
-    'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Vary': 'Origin'
+    'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type, X-Relay-Token', 'Vary': 'Origin'
   };
 }
 const json = (obj, origin, status = 200) => new Response(JSON.stringify(obj), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=600', ...cors(origin) } });
@@ -144,6 +146,30 @@ export default {
         if (!r.ok) return json({ error: 'upstream ' + r.status }, origin, 502);
         const len = +(r.headers.get('content-length') || 0); if (len > 80e6) return json({ error: 'too large' }, origin, 413);
         return new Response(r.body, { headers: { 'Content-Type': r.headers.get('content-type') || 'application/octet-stream', 'Cache-Control': 'private, max-age=3600', ...cors(origin) } });
+      }
+      if (u.pathname === '/fetch') {
+        // 열린 프록시가 아님: ① 허용 출처 ② Worker 비밀값 FETCH_TOKEN과 같은 토큰 ③ 사용자가 추가한 호스트(hosts=) 안에 있는 https 공개 도메인만. 리다이렉트도 매번 다시 검사.
+        if (!ORIGIN_OK.test(origin)) return json({ error: 'origin not allowed' }, origin, 403);
+        if (!env.FETCH_TOKEN) return json({ error: '/fetch 꺼짐: Worker 비밀값 FETCH_TOKEN이 없어' }, origin, 501);
+        if (!tokEq(req.headers.get('X-Relay-Token') || '', env.FETCH_TOKEN)) return json({ error: '토큰이 안 맞아 (금고를 열었는지 확인)' }, origin, 401);
+        const hosts = (u.searchParams.get('hosts') || '').toLowerCase().split(',').map(h => h.trim()).filter(Boolean).slice(0, 40);
+        if (!hosts.length) return json({ error: 'hosts 필요 (내가 추가한 사이트만)' }, origin, 400);
+        const okHost = h => h && h.includes('.') && !/^[\d.]+$/.test(h) && !h.includes(':') && !h.startsWith('[') && !/(^|\.)(localhost|local|internal|lan|home|corp|intranet)$/.test(h) && hosts.some(a => h === a || h.endsWith('.' + a));
+        let cur; try { cur = new URL(u.searchParams.get('url') || ''); } catch (e) { return json({ error: 'bad url' }, origin, 400); }
+        let r;
+        for (let hop = 0; hop < 5; hop++) {
+          if (cur.protocol !== 'https:' || (cur.port && cur.port !== '443') || !okHost(cur.hostname.toLowerCase())) return json({ error: '허용 안 된 주소: ' + cur.hostname + ' (내 사이트 목록에 없음)' }, origin, 403);
+          r = await fetch(cur.toString(), { redirect: 'manual', headers: { 'User-Agent': UA, 'Accept': 'text/html,application/xhtml+xml,application/xml,application/json,application/rss+xml;q=0.9,*/*;q=0.8', 'Accept-Language': 'ko-KR,ko;q=0.9,en;q=0.8', 'Referer': cur.origin + '/' } });
+          if (r.status >= 300 && r.status < 400 && r.headers.get('location')) { try { cur = new URL(r.headers.get('location'), cur); continue; } catch (e) { break; } }
+          break;
+        }
+        const chunks = []; let n = 0; const rd = r.body ? r.body.getReader() : null;
+        while (rd) { const { done, value } = await rd.read(); if (done) break; n += value.length; if (n > 3e6) { try { await rd.cancel(); } catch (e) { } break; } chunks.push(value); }
+        const buf = new Uint8Array(n > 3e6 ? 3e6 : n); let o = 0; for (const c of chunks) { buf.set(c.subarray(0, Math.min(c.length, buf.length - o)), o); o += c.length; if (o >= buf.length) break; }
+        const ct = r.headers.get('content-type') || ''; let cs = ((ct.match(/charset=([\w-]+)/i) || [])[1] || '').toLowerCase();
+        if (!cs) { const head = new TextDecoder('latin1').decode(buf.subarray(0, 2048)); cs = ((head.match(/charset=["']?([\w-]+)/i) || [])[1] || 'utf-8').toLowerCase(); }
+        let text; try { text = new TextDecoder(cs).decode(buf); } catch (e) { text = new TextDecoder('utf-8').decode(buf); }
+        return new Response(JSON.stringify({ ok: r.ok, status: r.status, finalUrl: cur.toString(), contentType: ct, text }), { headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...cors(origin) } });
       }
       if (u.pathname === '/health') return json({ ok: true }, origin);
       if (u.pathname === '/arca') {
