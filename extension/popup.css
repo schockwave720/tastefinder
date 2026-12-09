@@ -1,0 +1,5 @@
+body{width:300px;margin:0;padding:12px;background:#12151b;color:#e8ebf0;font:14px/1.45 system-ui,"Noto Sans KR",sans-serif}
+h1{font-size:16px;margin:0 0 8px;color:#f5c542}button{width:100%;margin:4px 0;background:#f5c542;color:#1a1400;border:0;border-radius:9px;padding:9px;font:inherit;font-weight:700;cursor:pointer}
+button.ghost{background:transparent;color:#e8ebf0;border:1px solid #2b3240;font-weight:500}.row{display:flex;gap:6px;align-items:center}.row button{margin:4px 0}
+input[type=number]{width:60px;background:#0c0e12;color:#e8ebf0;border:1px solid #2b3240;border-radius:8px;padding:6px}.chip{display:block;margin:6px 0;font-size:13px}
+.muted{color:#8b94a3;font-size:12px;margin:4px 0}.ok{color:#6fd08c}.err{color:#ff7b7b}

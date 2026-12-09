@@ -1,0 +1,12 @@
+<!doctype html><html lang="ko"><head><meta charset="utf-8"><link rel="stylesheet" href="popup.css"></head><body>
+<h1>⛏ 그림발굴 수집기</h1>
+<div id="site" class="muted">…</div>
+<button id="once">📥 지금 이 페이지 수집</button>
+<div class="row"><button id="scroll" class="ghost">⬇ 스크롤하며 수집</button><input type="number" id="secs" value="20" min="5" max="300" title="초"> 초</div>
+<button id="stop" class="ghost" style="display:none">⏹ 멈추기</button>
+<label class="chip"><input type="checkbox" id="auto"> 이 사이트 자동 수집 (스크롤할 때마다)</label>
+<label class="chip"><input type="checkbox" id="onopen"> 아이콘 누르면 바로 한 번 수집</label>
+<div id="msg" class="muted"></div>
+<div id="state" class="muted"></div>
+<div class="row"><button id="clear" class="ghost">수집함 비우기</button><button id="open" class="ghost">툴 열기</button></div>
+<script src="popup.js"></script></body></html>

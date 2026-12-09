@@ -1,0 +1,19 @@
+// 그림발굴하기 툴 탭 전용 다리: 확장프로그램 ↔ 이 탭. 허용된 출처(schockwave720.github.io, localhost)에서만 동작하고,
+// 같은 창(e.source === window) + 같은 출처의 메시지만 받는다. 쿠키·토큰은 여기를 지나가지 않는다.
+(() => {
+  const OK = /^(https:\/\/schockwave720\.github\.io|http:\/\/(localhost|127\.0\.0\.1))(:\d+)?$/;
+  if (!OK.test(location.origin)) return;
+  const VER = chrome.runtime.getManifest().version;
+  const post = m => window.postMessage({ tf: 'collector', ...m }, location.origin);
+  chrome.runtime.onMessage.addListener(msg => { if (msg && msg.cmd === 'push') post({ type: 'push', items: msg.items || [], page: msg.page || '' }); });
+  window.addEventListener('message', e => {
+    if (e.source !== window || e.origin !== location.origin) return;
+    const d = e.data; if (!d || d.tf !== 'app') return;
+    try {
+      if (d.type === 'ping') post({ type: 'hello', version: VER });
+      else if (d.type === 'get') chrome.runtime.sendMessage({ cmd: 'getInbox' }, r => post({ type: 'inbox', items: (r && r.items) || [] }));
+      else if (d.type === 'clear') chrome.runtime.sendMessage({ cmd: 'clearInbox' });
+    } catch (err) { /* 확장프로그램이 새로 로드됨 — 탭 새로고침 필요 */ }
+  });
+  post({ type: 'hello', version: VER });
+})();
