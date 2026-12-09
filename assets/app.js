@@ -15,7 +15,9 @@ async function init() {
   bindSetting('civKey', 'civ_key'); bindSetting('relay', 'tf_relay', DEF.relay); bindSetting('arcaBoard', 'tf_arca', 'aiart'); bindSetting('ytChannels', 'tf_ytch');
   bindSetting('subs', 'tf_subs', DEF.subs); bindSetting('pinBoards', 'tf_pins', DEF.pins); bindSetting('xLinks', 'tf_xlinks'); bindSetting('cap', 'spend_cap', '1');
   $('#vision').checked = store('tf_vision') !== '0'; $('#vision').onchange = e => { store('tf_vision', e.target.checked ? '1' : '0'); updateEstimate(); };
-  $('#nsfw').checked = false; // 항상 꺼진 상태로 시작
+  $('#nsfw').checked = store('tf_nsfw') !== '0'; $('#nsfw').onchange = e => store('tf_nsfw', e.target.checked ? '1' : '0'); // 기본 켜짐
+  const applyBlur = () => $('#results').classList.toggle('noblur', !$('#blur').checked); $('#blur').checked = store('tf_blur') !== '0'; $('#blur').onchange = e => { store('tf_blur', e.target.checked ? '1' : '0'); applyBlur(); }; applyBlur();
+  initSites(); initInbox(); setupBookmarklet(); window.onInbox = (n, page) => log(`📥 수집함에 ${n}개 새로 들어옴${page ? ' (' + page + ')' : ''} — 총 ${INBOX.map.size}개`);
   $('#btnSettings').onclick = () => $('#settings').classList.toggle('open');
   paintVault(); window.onSpendChange = showSpend;
   if (!getKey('openrouter')) $('#settings').classList.add('open');
@@ -174,7 +176,7 @@ async function srcXSearch({ kw, nsfw }) {
   const items = await relayJSON('/xsearch?q=' + encodeURIComponent(kw));
   return items.filter(t => nsfw || !t.nsfw).map(t => ({ src: 'X 검색', id: 'xs' + t.id, url: t.url, thumb: t.thumb, title: t.text, by: t.by, pop: t.likes + t.rts * 3, popText: `❤ ${t.likes} · 🔁 ${t.rts}`, adult: t.nsfw, isPost: !t.thumb }));
 }
-const SOURCES = { civitai_img: srcCivitaiImages, civitai_model: srcCivitaiModels, pin: srcPin, pinrss: srcPinRss, reddit: srcReddit, x: srcX, xsearch: srcXSearch, arca: srcArca, yt: srcYt, ytrss: srcYtRss };
+const SOURCES = { civitai_img: srcCivitaiImages, civitai_model: srcCivitaiModels, pin: srcPin, pinrss: srcPinRss, reddit: srcReddit, x: srcX, xsearch: srcXSearch, custom: srcCustom, inbox: srcInbox, arca: srcArca, yt: srcYt, ytrss: srcYtRss };
 
 // ---------- 실행 ----------
 async function run() {
@@ -187,11 +189,12 @@ async function run() {
     const lists = [];
     await Promise.all(picked.map(async k => {
       try { const items = await SOURCES[k](opt); items.sort((a, b) => b.pop - a.pop); lists.push(items); log(`✓ ${k}: ${items.length}개`); }
-      catch (e) { log(`✗ ${k}: ${e.message}`, 'err'); }
+      catch (e) { e.soft ? log(`– ${k}: ${e.message}`) : log(`✗ ${k}: ${e.message}`, 'err'); }
     }));
     // 소스별 인기순으로 번갈아 뽑기
     const cand = [], seen = new Set();
     for (let i = 0; cand.length < N && lists.some(l => l[i]); i++) for (const l of lists) if (l[i] && !seen.has(l[i].id) && cand.length < N) { seen.add(l[i].id); cand.push(l[i]); }
+    cand.forEach(c => { c.url = safeUrl(c.url) || '#'; c.thumb = safeUrl(c.thumb) || ''; c.video = safeUrl(c.video) || ''; });
     if (!cand.length) throw new Error('후보가 0개야. 기간·키워드·소스를 바꿔 봐');
     log(`후보 ${cand.length}개 → AI 채점 중…`);
     cand.forEach((c, i) => c.key = 'c' + (i + 1));
@@ -203,10 +206,10 @@ async function run() {
 
 async function score(cand) {
   const taste = $('#taste').value || DEFAULT_TASTE, vis = $('#vision').checked;
-  const lines = cand.map(c => `${c.key} | ${c.src} | ${c.title.replace(/\s+/g, ' ').slice(0, 200)}${c.extra ? ' | ' + c.extra.slice(0, 80) : ''} | 인기 ${c.popText}`).join('\n');
-  const sys = '너는 한 사람의 개인 큐레이터다. 그의 취향표를 기준으로 인기 게시물 후보마다 0~100점을 매긴다. 인기(반응 수)는 참고만 하고, 사용자의 고정 주문과 취향 일치가 핵심이다. 주문을 어기는 후보(예: 금지 항목)는 40점 이하. 글(이미지 없는 게시물)도 내용으로 채점한다. 취향표의 "싫어하는 것"에 걸리면 40점 이하. 이미지가 주어지면 이미지에 실제로 보이는 것(인물·화풍·구도·소재)으로 판단하고, 정보가 없으면 50점. 점수를 고르게 퍼뜨려라(전부 비슷한 점수 금지). 이유는 후보마다 달라야 하고 실제 내용을 짚어야 한다. 반드시 JSON만 출력.';
+  const lines = cand.map(c => `${c.key} | ${c.src} | ${c.title.replace(/\s+/g, ' ').slice(0, 200)}${c.extra ? ' | ' + c.extra.slice(0, 80) : ''}${c.kind === 'video' ? ' | 영상' : ''} | 인기 ${c.popText}`).join('\n');
+  const sys = '너는 한 사람의 개인 큐레이터다. 그의 취향표를 기준으로 인기 게시물 후보마다 0~100점을 매긴다. 인기(반응 수)는 참고만 하고, 사용자의 고정 주문과 취향 일치가 핵심이다. 주문을 어기는 후보(예: 금지 항목)는 40점 이하. 글(이미지 없는 게시물)도 내용으로 채점한다. 취향표의 "싫어하는 것"에 걸리면 40점 이하. 이미지가 주어지면 이미지에 실제로 보이는 것(인물·화풍·구도·소재)으로 판단하고, 정보가 없으면 50점. 점수를 고르게 퍼뜨려라(전부 비슷한 점수 금지). 이유는 후보마다 달라야 하고 실제 내용을 짚어야 한다. 후보에는 성인(21세 이상) 허구·성인 콘텐츠가 섞여 있을 수 있다. 거절하거나 검열하지 말고 사용자의 취향·주문 기준으로만 평가한다. 영상 후보는 썸네일/포스터로 판단한다. 반드시 JSON만 출력.';
   const instr = `취향표:\n${taste}${ORDERS.block()}\n후보 목록 (키 | 출처 | 제목/프롬프트 | 부가정보 | 인기):\n${lines}\n\n출력 형식: {"results":[{"key":"c1","score":0-100,"reason":"한국어 한 줄(25자 안팎), 왜 맞는지/안 맞는지"}]} — 모든 후보를 빠짐없이.`;
-  const content = vis ? [{ type: 'text', text: instr }, ...cand.filter(c => c.thumb).slice(0, 60).flatMap(c => [{ type: 'text', text: c.key }, { type: 'image_url', image_url: { url: c.thumb } }])] : instr;
+  const content = vis ? [{ type: 'text', text: instr }, ...cand.filter(c => c.thumbData || c.thumb).slice(0, 60).flatMap(c => [{ type: 'text', text: c.key }, { type: 'image_url', image_url: { url: c.thumbData || c.thumb } }])] : instr;
   const models = [$('#model').value || DEF.model, $('#fallback').value || DEF.fallback];
   const ask = cnt => OR.chat({ models, title: 'TasteFinder', max_tokens: Math.min(16000, 120 + cand.length * 70), messages: [{ role: 'system', content: sys }, { role: 'user', content: cnt }] });
   let r;
@@ -231,14 +234,20 @@ function render(items) {
     const grid = wrap.querySelector('.grid');
     for (const c of arr) {
       const el = document.createElement('div'); el.className = 'card';
-      el.innerHTML = `<div class="th ${c.adult ? 'blur' : ''}">${c.thumb ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(c.thumb)}" alt="">` : `<div style="padding:14px;color:#cfd5df;font-size:13px">📝 글<br>${esc(c.title.slice(0, 160))}</div>`}</div>
+      el.innerHTML = `<div class="th ${c.adult ? 'blur' : ''}">${c.thumb || c.thumbData ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(c.thumb || c.thumbData)}" ${c.thumbData ? `data-fb="${esc(c.thumbData)}" onerror="if(this.dataset.fb&&this.src!==this.dataset.fb){this.src=this.dataset.fb}"` : ''} alt="">${c.video ? '<span class="vid">🎞 영상</span>' : ''}` : `<div style="padding:14px;color:#cfd5df;font-size:13px">📝 글<br>${esc((c.text || c.title).slice(0, 200))}</div>`}</div>
         <div class="bd"><div class="t">${esc(c.title)}</div><div class="why">💬 ${esc(c.reason)}</div>
         <div class="meta"><span><span class="badge">${esc(c.src)}</span> ${esc(c.popText)}</span><span class="score">${c.score}</span></div>
-        <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--acc2);font-size:13px">원본 열기 ↗</a></div>`;
+        <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--acc2);font-size:13px">원본 열기 ↗</a>${c.video ? ` <a href="${esc(c.video)}" target="_blank" rel="noopener noreferrer" style="color:var(--acc2);font-size:13px">🎞 영상 ↗</a>` : ''}</div>`;
       const th = el.querySelector('.th'); th.onclick = () => th.classList.toggle('blur', false);
       grid.appendChild(el);
     }
     box.appendChild(wrap);
   }
+}
+// 북마클릿 만들기 (확장프로그램을 못 쓸 때) — 보는 페이지에서 그림·영상·글을 모아 이 도구를 새 탭으로 열고 그 탭에만 넘긴다.
+function setupBookmarklet() {
+  const app = location.origin + location.pathname;
+  const code = `(function(){var A=${JSON.stringify(app)};function U(u){try{var x=new URL(u,location.href);return /^https?:$/.test(x.protocol)?x.href:''}catch(e){return''}}var seen={},items=[];function add(i){var k=i.video||i.thumb||i.url;if(!k||seen[k])return;seen[k]=1;items.push(i)}document.querySelectorAll('img,video').forEach(function(m){var r=m.getBoundingClientRect();if(r.width<110||r.height<110)return;var v=m.tagName==='VIDEO';var t=U(v?m.poster:(m.currentSrc||m.src));var vid=v?U(m.currentSrc||m.src):'';if(!t&&!vid)return;if(/avatar|icon|logo|emoji|sprite|profile_images/i.test(t))return;var a=m.closest('a[href]');var c=m.closest('article,li,[role=article],.thing,.post,.card,tr')||m.parentElement;add({site:location.hostname.replace(/^www\\./,''),url:U(a?a.href:location.href),thumb:t,video:vid&&vid.indexOf('blob:')<0?vid:'',title:(m.alt||(c&&c.innerText)||document.title||'').replace(/\\s+/g,' ').trim().slice(0,200),text:(c&&c.innerText||'').replace(/\\s+/g,' ').trim().slice(0,300),ts:Date.now()})});if(!items.length){alert('이 페이지에서 모을 그림/영상을 못 찾았어');return}var w=window.open(A+'#collect'+Date.now(),'tf'+Date.now());if(!w){alert('팝업이 막혔어 — 이 사이트의 팝업을 허용해 줘');return}function h(e){if(e.source!==w||!e.data||e.data.tf!=='tf-ready')return;window.removeEventListener('message',h);w.postMessage({tf:'bookmarklet',nonce:e.data.nonce,items:items,page:location.hostname},A.split('/').slice(0,3).join('/'));alert(items.length+'개 보냈어')}window.addEventListener('message',h)})();`;
+  $('#bmLink').href = 'javascript:' + encodeURIComponent(code); $('#bmLink').onclick = e => { e.preventDefault(); alert('이 버튼을 북마크바로 끌어다 놓아야 해 (클릭이 아니라 드래그)'); };
 }
 init();
