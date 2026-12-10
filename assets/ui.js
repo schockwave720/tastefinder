@@ -3,7 +3,7 @@
 const byId = id => document.getElementById(id);
 const PROV = [
   ['openrouter', 'OpenRouter'], ['gemini', 'Gemini 🔎'], ['gemini2', 'Gemini 예비'], ['anthropic', 'Claude 🔎'], ['openai', 'OpenAI 🔎'], ['xai', 'Grok 🔎'],
-  ['deepseek', 'DeepSeek'], ['moonshot', 'Kimi'], ['groq', 'Groq'], ['cerebras', 'Cerebras'], ['inception', 'Mercury'], ['civitai', 'Civitai']
+  ['deepseek', 'DeepSeek'], ['moonshot', 'Kimi'], ['groq', 'Groq'], ['cerebras', 'Cerebras'], ['inception', 'Mercury'], ['civitai', 'Civitai'], ['novelai', 'NovelAI 🎨']
 ];
 const mask = k => k ? '••••' + k.slice(-4) : '';
 
@@ -16,8 +16,9 @@ function parseKeys(text) {
     const h = line.match(/^\s*(\d+(?:-[a-z])?|[A-Z])\.\s+(.+)/); if (h) { sec = h[2].toLowerCase(); if (/^[A-Z]$/.test(h[1]) && dead) sec = 'dead'; continue; }
     if (sec === 'dead' || /상태:\s*invalid/i.test(line)) continue;
     const s = sec + ' ' + line.toLowerCase();
-    for (const k of line.match(/(sk-or-v1-[a-f0-9]{40,}|sk-ant-[\w-]{20,}|xai-[\w]{20,}|AIza[\w-]{30,}|AQ\.[\w-]{20,}|gsk_[\w]{20,}|csk-[\w]{20,}|sk-proj-[\w-]{20,}|sk-[\w]{20,}|sk_[\w]{20,}|\b[a-f0-9]{32}\b)/g) || []) {
-      if (k.startsWith('sk-or-')) put('openrouter', k, true);
+    for (const k of line.match(/(pst-[\w]{30,}|sk-or-v1-[a-f0-9]{40,}|sk-ant-[\w-]{20,}|xai-[\w]{20,}|AIza[\w-]{30,}|AQ\.[\w-]{20,}|gsk_[\w]{20,}|csk-[\w]{20,}|sk-proj-[\w-]{20,}|sk-[\w]{20,}|sk_[\w]{20,}|\b[a-f0-9]{32}\b)/g) || []) {
+      if (k.startsWith('pst-')) put('novelai', k);
+      else if (k.startsWith('sk-or-')) put('openrouter', k, true);
       else if (k.startsWith('sk-ant-')) put('anthropic', k);
       else if (k.startsWith('xai-')) put('xai', k);
       else if (/^(AIza|AQ\.)/.test(k)) { if (!found.gemini) found.gemini = k; else if (!found.gemini2 && found.gemini !== k) found.gemini2 = k; }
@@ -97,10 +98,10 @@ function cell(c) {
   const d = document.createElement('div'), src = c.thumb || c.full || c.thumbData, link = c.url && c.url !== '#' ? `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" title="원래 사이트 새 창">↗</a>` : '';
   if (src) {
     d.className = 'tcell';
-    d.innerHTML = `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="">${c.video || c.embed ? '<span class="vid">▶ 영상</span>' : ''}${c.score != null ? `<span class="score" title="${esc(c.reason || '')}">★ ${c.score}</span>` : ''}<div class="cap">${esc(c.title)}</div><div class="btns"><button class="sv" title="저장">💾</button>${link}</div>`;
+    d.innerHTML = `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="">${c.video || c.embed ? '<span class="vid">▶ 영상</span>' : ''}${c.score != null ? `<span class="score" title="${esc(c.reason || '')}">★ ${c.score}</span>` : ''}<div class="cap">${esc(c.title)}</div><div class="btns"><button class="sv" title="저장">💾</button><button class="nv" title="이 그림으로 NAI 생성">🎨</button>${link}</div>`;
     const im = d.querySelector('img'); im.onerror = () => { if (c.full && im.src !== c.full) im.src = c.full; else d.style.display = 'none'; };
   } else { d.className = 'tcell txt'; d.innerHTML = `📝 ${esc(c.title)}<br><span class="muted">${esc((c.text || '').slice(0, 160))}</span><div class="btns" style="opacity:1">${link}</div>`; }
-  d._c = c; d.onclick = e => { if (e.target.closest('a')) return; const all = [...document.querySelectorAll('#out .tcell')].filter(x => x._c && x.style.display !== 'none'); LB.open(all.map(x => x._c), Math.max(0, all.indexOf(d))); if (e.target.classList.contains('sv')) setTimeout(() => document.querySelector('#lb .lb-save').click(), 50); };
+  d._c = c; d.onclick = e => { if (e.target.closest('a')) return; if (e.target.classList.contains('nv')) return NAI.open(c); const all = [...document.querySelectorAll('#out .tcell')].filter(x => x._c && x.style.display !== 'none'); LB.open(all.map(x => x._c), Math.max(0, all.indexOf(d))); if (e.target.classList.contains('sv')) setTimeout(() => document.querySelector('#lb .lb-save').click(), 50); };
   return d;
 }
 async function go() {

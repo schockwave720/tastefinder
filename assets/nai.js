@@ -1,0 +1,158 @@
+// 🎨 고른 그림 → NovelAI(NAI V5)로 변형. videomaker(gen.js)의 NAI 호출·preset21·유화 프리셋·프롬프트 규칙을 그대로 가져옴.
+// 흐름: 그림 받아오기 → 고른 AI가 그림을 보고 [내 지시 + 취향 + 고정 프롬프트 + NAI 규칙]으로 태그 작성 → preset21/유화/없음 붙이기 → NAI img2img → 결과 보기·저장·다시·이어서 변형.
+// NAI 키는 이 브라우저(localStorage key_novelai)에만.
+const NAI = (() => {
+  const SIZE = { '9:16': [832, 1216], '16:9': [1216, 832], '1:1': [1024, 1024], '2:3': [832, 1216], '3:4': [896, 1152], '4:3': [1152, 896] };
+  const OIL_PRESET = 'oil painint style, impressionist style, digital art style, anime coloring, soft glossy shading, detailed illustration, delicate linework, rich color depth';
+  const PUBIC_TAGS = '{black pubic hair}, {thick curly pubic hair}, {dense coarse pubic hair}';
+  const RULES = 'NovelAI V5용 영어 Danbooru 태그를 쉼표로. 순서: 인원 태그(1girl 등) → 장면·인물·의상·몸·포즈·구도·조명·배경·분위기 (디테일 태그 40~60개). 강조는 {태그}, 약화는 [태그]. (tag:1.2) 같은 SD식 가중치 금지. masterpiece/best quality/4k 같은 품질 단어 금지. 그림 안 글자·말풍선·워터마크 금지. 음모가 보이면 {black pubic hair}, {thick curly pubic hair} (머리색과 상관없이 검정). 모든 인물은 21세 이상 성인.';
+  const clean = p => String(p || '').replace(/\(([^():]+):\s*[0-9.]+\)/g, '{$1}').replace(/\bpreset\s?21\b,?\s*/gi, '').replace(/\b(masterpiece|best quality|high quality|highres|ultra detailed|8k|4k|uhd)\b,?\s*/gi, '').replace(/\s*,\s*,+/g, ', ').replace(/^\s*,|,\s*$/g, '').trim();
+  const needsPubic = p => /(pubic|pussy|vulva|vagina|crotch|full nude|completely nude|naked|nude)/i.test(p);
+  // style: preset21(내 유화 작가조합) | oil(집 유화) | none(그림체를 지시대로, 예: 1960s comic)
+  function compose(scene, nudity, style) {
+    let s = clean(scene);
+    if (nudity && needsPubic(s) && !/black pubic hair/i.test(s)) s += ', ' + PUBIC_TAGS;
+    const prompt = style === 'oil' ? OIL_PRESET + ', ' + s + ', detailed background, intricate details, depth of field' : style === 'none' ? s : PRESET21.artist + ', ' + s + ', ' + PRESET21.quality;
+    let neg = PRESET21.negative + HOUSE_NEG + ', ' + PRESET21.hard_stop;
+    if (nudity) neg = neg.replace(/\bfull nude,\s*/g, '').replace(/\bnaked,\s*/g, '');
+    if (style === 'none') neg = neg.replace(/\b1990s \(style\),\s*/g, '').replace(/\bhalftone,\s*/g, '').replace(/\bscreentones,\s*/g, '').replace(/\btoon \(style\),\s*/g, ''); // 옛날 만화체를 원할 수 있으니 그 계열 금지어는 뺌
+    return { prompt, negative: neg };
+  }
+  // ---- 그림 도구 ----
+  const toDataURL = b => new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+  const canvasBlob = (c, type = 'image/png', q = 0.92) => new Promise(r => c.toBlob(r, type, q));
+  async function resizeCover(blob, w, h) { const b = await createImageBitmap(blob), c = document.createElement('canvas'); c.width = w; c.height = h; const s = Math.max(w / b.width, h / b.height); c.getContext('2d').drawImage(b, (w - b.width * s) / 2, (h - b.height * s) / 2, b.width * s, b.height * s); return canvasBlob(c); }
+  async function resizeMax(blob, max) { const b = await createImageBitmap(blob), s = Math.min(1, max / Math.max(b.width, b.height)), c = document.createElement('canvas'); c.width = Math.round(b.width * s); c.height = Math.round(b.height * s); c.getContext('2d').drawImage(b, 0, 0, c.width, c.height); return canvasBlob(c, 'image/jpeg', 0.85); }
+  async function unzipFirst(buf) { // NAI는 zip으로 돌려줌 → 첫 파일
+    const dv = new DataView(buf); let eocd = -1;
+    for (let i = buf.byteLength - 22; i >= Math.max(0, buf.byteLength - 70000); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) { const u = new Uint8Array(buf, 0, 12); if (u[0] === 0x89 && u[1] === 0x50) return new Blob([buf], { type: 'image/png' }); if (u[8] === 0x57 && u[9] === 0x45) return new Blob([buf], { type: 'image/webp' }); if (u[0] === 0xff && u[1] === 0xd8) return new Blob([buf], { type: 'image/jpeg' }); throw new Error('NAI 응답을 못 읽었어'); }
+    const cd = dv.getUint32(eocd + 16, true), method = dv.getUint16(cd + 10, true), csize = dv.getUint32(cd + 20, true), lho = dv.getUint32(cd + 42, true);
+    const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true), data = new Uint8Array(buf, start, csize);
+    if (method === 0) return new Blob([data], { type: 'image/png' });
+    return new Blob([await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()], { type: 'image/png' });
+  }
+  function aspectOf(w, h) { const r = w / h; return r > 1.2 ? '16:9' : r < 0.83 ? '9:16' : '1:1'; }
+  // 원본 그림 받기: 원본 → 썸네일 → 작은 사본(수집기) 순. 서버가 막으면 null
+  async function sourceBlob(c) {
+    for (const u of [c.full, c.thumb, c.thumbData].filter(Boolean)) { try { const r = await fetch(u, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (!r.ok) continue; const b = await r.blob(); if (/^image\//.test(b.type) && b.size > 500) return b; } catch (e) { } }
+    return null;
+  }
+  // ---- NAI 호출 (videomaker와 같은 V5 설정) ----
+  // NAI 캐릭터 참조는 이 크기 캔버스에 검정으로 채워 넣어야 받아 줌 (NAI 웹과 같음)
+  async function padRef(blob) { const b = await createImageBitmap(blob), r = b.width / b.height, [W, H] = r < 0.83 ? [1024, 1536] : r > 1.2 ? [1536, 1024] : [1472, 1472];
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const s = Math.min(W / b.width, H / b.height); g.drawImage(b, (W - b.width * s) / 2, (H - b.height * s) / 2, b.width * s, b.height * s); return canvasBlob(c); }
+  const b64 = async blob => (await toDataURL(blob)).split(',')[1];
+  const bufB64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+  const MODEL5 = 'nai-diffusion-5-full', MODEL45 = 'nai-diffusion-4-5-full';
+  // mode: img2img(원본을 바탕으로 고침) | character(같은 인물을 새 장면에 — 캐릭터 참조) | vibe(그림체·분위기만 빌려 새 그림 — 바이브) | new(원본 없이 새로)
+  async function generate({ prompt, negative, aspect, image, strength, seed, mode = 'img2img', refStrength = 0.7, charStyle = false }) {
+    const key = getKey('novelai'); if (!key) throw new Error('① 에 NovelAI 키(pst-…)를 넣어 줘');
+    const [width, height] = SIZE[aspect] || SIZE['9:16'];
+    seed = Number.isFinite(+seed) && seed !== '' && seed != null ? (+seed) >>> 0 : Math.floor(Math.random() * 2 ** 32);
+    const cap = t => ({ caption: { base_caption: t, char_captions: [] }, use_coords: false, use_order: true });
+    const params = { params_version: 4, width, height, scale: 5.5, sampler: 'k_euler_ancestral', steps: 28, seed, n_samples: 1, ucPreset: 0, qualityToggle: true, noise_schedule: 'karras', cfg_rescale: 0, prompt, negative_prompt: negative, v4_prompt: cap(prompt), v4_negative_prompt: cap(negative) };
+    let action = 'generate', model = MODEL5; if (!image) mode = 'new';
+    const H = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
+    if (mode === 'img2img') { action = 'img2img'; Object.assign(params, { image: await b64(await resizeCover(image, width, height)), strength: strength ?? 0.6, noise: 0.1, extra_noise_seed: seed }); }
+    else if (mode === 'character') { model = MODEL45; Object.assign(params, { director_reference_images: [await b64(await padRef(image))], director_reference_descriptions: [{ caption: { base_caption: charStyle ? 'character&style' : 'character', char_captions: [] }, legacy_uc: false }], director_reference_information_extracted: [1], director_reference_strength_values: [1], director_reference_secondary_strength_values: [Math.max(0, Math.min(1, 1 - refStrength))] }); }
+    else if (mode === 'vibe') { model = MODEL45;
+      const er = await fetch('https://image.novelai.net/ai/encode-vibe', { method: 'POST', headers: H, body: JSON.stringify({ image: await b64(await resizeMax(image, 1024)), information_extracted: 1, model }) });
+      if (!er.ok) throw new Error('NAI 바이브 인코딩 ' + er.status + ' ' + (await er.text()).slice(0, 120));
+      Object.assign(params, { reference_image_multiple: [bufB64(await er.arrayBuffer())], reference_information_extracted_multiple: [1], reference_strength_multiple: [refStrength], normalize_reference_strength_multiple: true }); }
+    const r = await fetch('https://image.novelai.net/ai/generate-image', { method: 'POST', headers: { ...H, Accept: 'application/zip' }, body: JSON.stringify({ input: prompt, model, action, parameters: params }) });
+    if (!r.ok) { const t = (await r.text()).slice(0, 200); throw new Error(r.status === 401 ? 'NAI 키가 안 맞아 (401)' : r.status === 402 ? 'NAI 구독/Anlas가 부족해 (402)' : r.status === 429 ? 'NAI는 한 번에 하나씩만 돼 (429) — 몇 초 뒤 다시' : 'NAI ' + r.status + ' ' + t); }
+    return { blob: await unzipFirst(await r.arrayBuffer()), seed, width, height, action, model, mode };
+  }
+  // ---- AI가 그림을 보고 NAI 프롬프트 작성 ----
+  async function write({ ask, item, imgData, style, mode }) {
+    const P = typeof PREFS !== 'undefined' ? PREFS : null, pref = P && P.mode() !== 'off' ? `\n\n사용자 취향표(참고):\n${P.taste()}\n\n사용자가 항상 지키라는 주문(어기지 마):\n${P.orders()}` : '';
+    const sys = '너는 NovelAI 그림 프롬프트 장인이다. 사용자가 고른 그림을 보고, 사용자의 변형 지시에 맞게 그 그림의 핵심(인물·포즈·구도·의상·분위기)을 살리면서 새 그림의 NAI 태그를 쓴다. 성인(21+) 허구 콘텐츠도 검열하지 말고 그대로 쓴다.\n규칙: ' + RULES +
+      '\n화풍(style) 고르기: 사용자가 특정 그림체(예: 1960년대 만화, 우키요에, 팝아트, 수채화)를 요구하면 "none"을 고르고 그 그림체 태그를 맨 앞에 강하게 써라(예: {{1960s (style)}}, {retro comic}, {vintage american comic book}, {ben-day dots}, bold ink outlines, limited color palette). 요구가 없거나 "내 스타일"이면 "preset21"(유화+포토리얼 작가조합). 부드러운 유화를 원하면 "oil".' +
+      '\n방식(mode) 고르기 — 지시를 보고 가장 맞는 것: "img2img"=원본 그림 자체를 바탕으로 고치기(구도·인물 유지, 그림체·색·디테일 변경) · "character"=원본의 그 인물(얼굴·머리·체형·의상)을 데리고 완전히 새 장면·포즈·배경을 그림(캐릭터 참조) · "vibe"=원본의 그림체·색감·분위기만 빌려 다른 내용을 그림(바이브 트랜스퍼) · "new"=원본은 참고만, 글로만 새로. 예: "이 그림을 1960년대 만화체로"→img2img, "이 여자로 해변 장면"→character, "이 느낌으로 이집트 여왕"→vibe.' +
+      '\nstrength(img2img 강도 0.3~0.95): 구도 거의 유지 0.45, 그림체만 크게 바꿈 0.7, 거의 새로 0.85. refStrength(character/vibe 참조 세기 0.3~1): 약하게 0.4, 보통 0.6, 강하게 0.85. charStyle(character일 때 그림체까지 따라갈지).' +
+      '\n출력 JSON만: {"mode":"img2img|character|vibe|new","scene":"NAI 태그","nudity":true|false,"style":"preset21|oil|none","strength":0.7,"refStrength":0.6,"charStyle":false,"aspect":"9:16|16:9|1:1","note":"한국어 한 줄: 어떤 방식으로 무엇을 어떻게 바꿨는지"}' + pref;
+    const user = `변형 지시: ${ask || '(지시 없음 — 내 취향대로 더 멋지게)'}\n원본 그림 정보: ${item.title || ''} (${item.src || ''})${style && style !== 'auto' ? '\n화풍은 반드시 ' + style : ''}${mode && mode !== 'auto' ? '\n방식은 반드시 ' + mode : ''}${imgData ? '' : '\n(원본 그림을 못 받아서 제목만 보고 써야 해 — mode는 new)'}`;
+    const r = await DIR.review({ system: sys, user, images: imgData ? [imgData] : [], content: imgData ? [{ type: 'text', text: user }, { type: 'image_url', image_url: { url: imgData } }] : null, max_tokens: 1500 });
+    const d = r.data || {}; if (!d.scene) throw new Error('AI가 프롬프트를 못 썼어');
+    return { scene: String(d.scene), nudity: !!d.nudity, style: style && style !== 'auto' ? style : (['preset21', 'oil', 'none'].includes(d.style) ? d.style : 'preset21'), strength: Math.min(0.95, Math.max(0.3, +d.strength || 0.65)), mode: mode && mode !== 'auto' ? mode : (['img2img', 'character', 'vibe', 'new'].includes(d.mode) ? d.mode : 'img2img'), refStrength: Math.min(1, Math.max(0.3, +d.refStrength || 0.6)), charStyle: !!d.charStyle, aspect: SIZE[d.aspect] ? d.aspect : '', note: d.note || '', by: (DIR.used || []).join(' → ') };
+  }
+
+  // ---- 화면 (크게 보기 위에 뜨는 작업창) ----
+  let el, cur = null, src = null, last = null;
+  const $g = s => el.querySelector(s);
+  function build() {
+    el = document.createElement('div'); el.id = 'gen';
+    el.innerHTML = `<div class="gen-box">
+      <div class="gen-head"><b>🎨 NAI로 변형</b><span class="muted gen-key"></span><button class="ghost gen-x">✕ 닫기</button></div>
+      <div class="gen-cols">
+        <div class="gen-src"><div class="gen-lbl">원본</div><img class="gen-srcimg" alt=""><label class="chip gen-up" style="margin-top:6px">📁 원본 직접 올리기<input type="file" accept="image/*" style="display:none"></label></div>
+        <div class="gen-ctl">
+          <label>이 그림으로 뭘 만들까 — 아무렇게나 말해 (예: 이 그림체로 이집트 여왕 · 이 여자로 호텔 침실 장면 · 우키요에로 바꿔 · 더 야하게)</label>
+          <textarea class="gen-ask" style="min-height:64px"></textarea>
+          <div class="gorow" style="margin-top:6px">
+            <select class="gen-mode" style="width:auto"><option value="auto">방식: AI가 지시 보고 고름</option><option value="img2img">원본 바탕으로 고치기 (img2img)</option><option value="character">이 인물로 새 장면 (캐릭터 참조)</option><option value="vibe">이 그림체·분위기로 새 그림 (바이브)</option><option value="new">원본 없이 글로만</option></select>
+            <select class="gen-style" style="width:auto"><option value="auto">화풍: AI가 지시 보고 고름</option><option value="preset21">preset21 (내 유화 작가조합)</option><option value="oil">유화 (부드러운)</option><option value="none">없음 (지시한 그림체 그대로)</option></select>
+            <select class="gen-aspect" style="width:auto"><option value="">비율: 원본 따라</option><option value="9:16">세로</option><option value="1:1">정사각</option><option value="16:9">가로</option></select>
+          </div>
+          <div class="gorow"><span class="muted">변형 강도</span><input type="range" class="gen-str" min="0.3" max="0.95" step="0.05" value="0.65" style="flex:1"><span class="gen-strv muted">AI가 정함</span></div>
+          <div class="gorow"><button class="gen-go">🎨 만들기</button><button class="ghost gen-again" style="display:none">🔁 같은 프롬프트로 다시</button></div>
+          <div class="gen-msg muted"></div>
+          <details class="gen-pd"><summary class="muted">NAI 프롬프트 보기·고치기</summary><label>프롬프트</label><textarea class="gen-p" style="min-height:110px"></textarea><label>네거티브</label><textarea class="gen-n" style="min-height:70px"></textarea></details>
+        </div>
+      </div>
+      <div class="gen-out"></div></div>`;
+    document.body.appendChild(el);
+    $g('.gen-x').onclick = close; el.onclick = e => { if (e.target === el) close(); };
+    let strTouched = false; $g('.gen-str').oninput = e => { strTouched = true; $g('.gen-strv').textContent = (+e.target.value).toFixed(2); }; el._str = () => strTouched;
+    $g('.gen-up input').onchange = async e => { const f = e.target.files[0]; if (f) { src = f; $g('.gen-srcimg').src = URL.createObjectURL(f); msg('✓ 올린 그림을 원본으로 쓸게'); } };
+    $g('.gen-go').onclick = () => run(false); $g('.gen-again').onclick = () => run(true);
+    $g('.gen-ask').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); run(false); } };
+  }
+  const msg = (t, cls) => { const m = $g('.gen-msg'); m.className = 'gen-msg ' + (cls || 'muted'); m.textContent = t; };
+  async function open(item) {
+    if (!el) build(); cur = item; src = null; last = null; el.classList.add('open');
+    $g('.gen-srcimg').src = item.full || item.thumb || item.thumbData || ''; $g('.gen-key').textContent = getKey('novelai') ? '' : ' · ⚠ ① 에 NovelAI 키가 없어';
+    $g('.gen-ask').value = store('tf_gen_ask') || ''; $g('.gen-again').style.display = 'none'; $g('.gen-p').value = ''; $g('.gen-n').value = '';
+    msg('원본 받아오는 중…'); src = await sourceBlob(item);
+    msg(src ? '어떻게 바꿀지 적고 🎨 만들기' : '⚠ 이 그림은 원래 서버가 막아서 못 받아왔어 → 💾 저장한 뒤 "📁 원본 직접 올리기"로 넣어 줘 (그냥 만들면 원본 없이 새로 그려)', src ? 'muted' : 'err');
+    $g('.gen-ask').focus();
+  }
+  function close() { el.classList.remove('open'); }
+  async function run(again) {
+    const btn = $g('.gen-go'), btn2 = $g('.gen-again'); btn.disabled = btn2.disabled = true;
+    try {
+      const ask = $g('.gen-ask').value.trim(); store('tf_gen_ask', ask);
+      let plan = last;
+      const edited = $g('.gen-p').value.trim();
+      if (!again || !plan) {
+        msg('🧠 AI가 그림을 보고 NAI 프롬프트 쓰는 중…');
+        const imgData = src ? await toDataURL(await resizeMax(src, 640)) : '';
+        const w = await write({ ask, item: cur, imgData, style: $g('.gen-style').value, mode: src ? $g('.gen-mode').value : 'new' });
+        const c = compose(w.scene, w.nudity, w.style);
+        let aspect = $g('.gen-aspect').value || w.aspect; if (!aspect && src) { const b = await createImageBitmap(src); aspect = aspectOf(b.width, b.height); }
+        plan = { ...c, ...w, aspect: aspect || '9:16' }; $g('.gen-p').value = plan.prompt; $g('.gen-n').value = plan.negative;
+        if (!el._str()) { $g('.gen-str').value = plan.strength; $g('.gen-strv').textContent = plan.strength.toFixed(2) + ' (AI)'; }
+        msg(`✍ ${w.note || '프롬프트 완성'} · 방식 ${MODE_KO[w.mode]} · 화풍 ${w.style} · ${w.by}`);
+      } else if (edited) { plan = { ...plan, prompt: edited, negative: $g('.gen-n').value.trim() || plan.negative }; }
+      last = plan;
+      msg(($g('.gen-msg').textContent ? $g('.gen-msg').textContent + '\n' : '') + `🎨 NAI 생성 중… (${src ? MODE_KO[plan.mode] + (plan.mode === 'img2img' ? ' · 강도 ' + (+$g('.gen-str').value).toFixed(2) : plan.mode === 'new' ? '' : ' · 참조 ' + plan.refStrength.toFixed(2)) : '원본 없이 새로'} · ${plan.aspect})`);
+      let out; try { out = await generate({ prompt: plan.prompt, negative: plan.negative, aspect: plan.aspect, image: src, strength: +$g('.gen-str').value, mode: plan.mode, refStrength: plan.refStrength, charStyle: plan.charStyle }); }
+      catch (e) { if (!/^(character|vibe)$/.test(plan.mode) || /401|402|키/.test(e.message)) throw e; msg(`⚠ ${MODE_KO[plan.mode]} 실패(${e.message.slice(0, 60)}) → 원본 바탕 고치기(img2img)로 다시`); out = await generate({ prompt: plan.prompt, negative: plan.negative, aspect: plan.aspect, image: src, strength: Math.max(0.7, +$g('.gen-str').value), mode: 'img2img' }); }
+      show(out, plan); msg(`✓ 완성 — ${MODE_KO[out.mode]} · ${plan.note || ''}\n마음에 안 들면 🔁 다시(seed만 바뀜) · 지시나 방식을 바꿔 🎨 만들기 · 프롬프트를 고쳐서 🔁 다시도 돼`, 'ok'); btn2.style.display = '';
+    } catch (e) { msg('✗ ' + e.message, 'err'); }
+    btn.disabled = btn2.disabled = false;
+  }
+  function show(out, plan) {
+    const url = URL.createObjectURL(out.blob), d = document.createElement('div'); d.className = 'gen-res';
+    const name = `nai_${(cur.title || 'tastefinder').replace(/[\\/:*?"<>|#\s]+/g, '_').slice(0, 30)}_${out.seed}.png`;
+    d.innerHTML = `<img src="${url}" alt=""><div class="gorow"><a class="bm" href="${url}" download="${esc(name)}">💾 저장</a><button class="ghost gen-more">🎨 이걸로 또 변형</button><button class="ghost gen-big">🔍 크게</button><span class="muted">${esc(MODE_KO[out.mode] || '')} · ${out.model} · seed ${out.seed}</span></div>`;
+    $g('.gen-out').prepend(d);
+    d.querySelector('.gen-more').onclick = () => { src = out.blob; $g('.gen-srcimg').src = url; last = null; msg('이 결과를 원본으로 삼았어 — 지시를 바꾸고 🎨 만들기'); el.querySelector('.gen-box').scrollTop = 0; };
+    d.querySelector('.gen-big').onclick = () => { close(); LB.open([{ src: '🎨 NAI', title: plan.note || 'NAI 생성', full: url, thumb: url, url: cur.url, text: plan.prompt }], 0); };
+    MADE.push({ url, title: plan.note || 'NAI', blob: out.blob });
+  }
+  const MADE = [];
+  const MODE_KO = { img2img: '원본 바탕 고치기', character: '캐릭터 참조', vibe: '바이브(그림체·분위기)', new: '글로만 새로' };
+  return { open, compose, generate, write, MADE };
+})();

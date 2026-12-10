@@ -180,7 +180,7 @@ const HUNT = (() => {
   const tokens = q => String(q || '').toLowerCase().split(/[\s,]+/).filter(t => t.length > 1).slice(0, 6);
 
   // ---------- AI 계획: 지시사항 → 검색어/태그/종류, 모르는 사이트 이름 → 도메인·검색 주소 ----------
-  const prefBlock = () => { const P = window.PREFS; if (!P || P.mode() === 'off') return ''; const t = P.taste(), o = P.orders(); return (t ? `\n\n사용자 취향표(지시가 막연할 때 구체화하는 데 써라):\n${t}` : '') + (o ? `\n\n사용자가 항상 지키라고 한 주문(어기지 마라):\n${o}` : ''); };
+  const prefBlock = () => { const P = typeof PREFS !== 'undefined' ? PREFS : null; if (!P || P.mode() === 'off') return ''; const t = P.taste(), o = P.orders(); return (t ? `\n\n사용자 취향표(지시가 막연할 때 구체화하는 데 써라):\n${t}` : '') + (o ? `\n\n사용자가 항상 지키라고 한 주문(어기지 마라):\n${o}` : ''); };
   async function plan(ask, site, kind) {
     const base = { queries: [ask], tags: [], kind, host: site.host || '', tpl: site.tpl || '' };
     if (!aiReady()) return base;
@@ -326,10 +326,10 @@ const LB = (() => {
   const extOf = (u, ct) => { const m = String(u).split(/[?#]/)[0].match(/\.(jpe?g|png|webp|gif|avif|mp4|webm|mov|pdf)$/i); if (m) return m[1].toLowerCase().replace('jpeg', 'jpg'); const t = (ct || '').split('/')[1] || ''; return { jpeg: 'jpg', png: 'png', webp: 'webp', gif: 'gif', avif: 'avif', mp4: 'mp4', webm: 'webm', pdf: 'pdf' }[t.split(';')[0]] || 'jpg'; };
   const nameOf = (c, u, ct) => { const base = (String(c.title || c.src || 'tastefinder').replace(/[\\/:*?"<>|#\n\r\t]+/g, ' ').replace(/\s+/g, '_').slice(0, 50) || 'tastefinder'); return `${base}_${hash(u).slice(0, 6)}.${extOf(u, ct)}`; };
   function build() {
-    el = document.createElement('div'); el.id = 'lb'; el.innerHTML = `<div class="lb-top"><span class="lb-n"></span><span class="lb-t"></span><a class="lb-open" target="_blank" rel="noopener noreferrer">↗ 원래 사이트 (새 창)</a><button class="lb-save">💾 저장</button><button class="ghost lb-x" title="닫기 (Esc)">✕</button></div>
+    el = document.createElement('div'); el.id = 'lb'; el.innerHTML = `<div class="lb-top"><span class="lb-n"></span><span class="lb-t"></span><a class="lb-open" target="_blank" rel="noopener noreferrer">↗ 원래 사이트 (새 창)</a><button class="ghost lb-gen" title="이 그림으로 NAI 생성">🎨 NAI 변형</button><button class="lb-save">💾 저장</button><button class="ghost lb-x" title="닫기 (Esc)">✕</button></div>
       <div class="lb-body"><button class="ghost lb-prev" title="이전 (←)">‹</button><div class="lb-stage"></div><button class="ghost lb-next" title="다음 (→)">›</button></div><div class="lb-cap muted"></div>`;
     document.body.appendChild(el);
-    el.querySelector('.lb-x').onclick = close; el.querySelector('.lb-prev').onclick = () => go(-1); el.querySelector('.lb-next').onclick = () => go(1); el.querySelector('.lb-save').onclick = save;
+    el.querySelector('.lb-x').onclick = close; el.querySelector('.lb-prev').onclick = () => go(-1); el.querySelector('.lb-next').onclick = () => go(1); el.querySelector('.lb-save').onclick = save; el.querySelector('.lb-gen').onclick = () => { if (typeof NAI !== 'undefined') { const c = list[i]; close(); NAI.open(c); } };
     el.onclick = e => { if (e.target === el || e.target.classList.contains('lb-body')) close(); };
     document.addEventListener('keydown', e => { if (!el.classList.contains('open')) return; if (e.key === 'Escape') close(); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1); else if (e.key === 's' && !e.ctrlKey && !e.metaKey) save(); });
     let x0 = null; el.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true }); el.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 60) go(dx < 0 ? 1 : -1); x0 = null; });
@@ -343,7 +343,7 @@ const LB = (() => {
     else if (c.video) { const v = document.createElement('video'); v.controls = true; v.autoplay = true; v.loop = true; v.playsInline = true; v.src = c.video; if (c.thumb) v.poster = c.thumb; st.appendChild(v); }
     else if (c.full || c.thumb || c.thumbData) { const im = new Image(); im.referrerPolicy = 'no-referrer'; im.alt = c.title || ''; const chain = [c.full, c.thumb, c.thumbData].filter(Boolean); let k = 0; im.onerror = () => { if (++k < chain.length) im.src = chain[k]; }; im.src = chain[0]; st.appendChild(im); }
     else st.innerHTML = `<div class="lb-text">📝 ${esc(c.title)}<p>${esc(c.text || '')}</p><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">원문 열기 ↗</a></div>`;
-    el.querySelector('.lb-save').style.display = mediaUrl(c) || c.kind === 'doc' ? '' : 'none';
+    el.querySelector('.lb-save').style.display = mediaUrl(c) || c.kind === 'doc' ? '' : 'none'; el.querySelector('.lb-gen').style.display = typeof NAI !== 'undefined' && (c.full || c.thumb || c.thumbData) ? '' : 'none';
     for (const d of [-1, 1]) { const n = list[i + d]; if (n && (n.full || n.thumb) && !n.video) { const pre = new Image(); pre.referrerPolicy = 'no-referrer'; pre.src = n.full || n.thumb; } }
   }
   function open(arr, idx) { if (!el) build(); list = arr; i = idx; el.classList.add('open'); document.body.style.overflow = 'hidden'; paint(); }

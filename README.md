@@ -14,6 +14,13 @@
 5. **썸네일** — 사이트별로 나옴.
 6. **크게 보기** — 썸네일을 누르면 화면 가득. ‹ › / 방향키 / 스와이프, 💾 저장(`s` 키), ↗ 원래 사이트를 새 창으로.
 
+## 🎨 고른 그림 → NAI로 새 그림
+- 크게 보기의 **🎨 NAI 변형**(또는 썸네일의 🎨)을 누르고 아무렇게나 지시: "이 그림체로 이집트 여왕", "이 여자로 호텔 침실 장면", "우키요에로 바꿔".
+- 고른 AI가 원본을 보고 **방식**을 골라: 원본 바탕 고치기(img2img, NAI V5) · 캐릭터 참조(같은 인물로 새 장면, NAI V4.5) · 바이브(그림체·분위기만 빌림, NAI V4.5) · 글로만 새로. 직접 골라도 돼.
+- 프롬프트는 videomaker와 같은 규칙: NAI 태그, {강조}/[약화], preset21(risuxyz 작가조합 유화) · 유화 · 없음(지시한 그림체) 화풍 프리셋, 내 취향표와 고정 프롬프트 반영, 음모 규칙, 성인만.
+- 결과: 💾 저장 · 🔁 다시(seed 바뀜) · 🎨 이걸로 또 변형 · 프롬프트 직접 고치기. 캐릭터/바이브가 실패하면 img2img로 자동으로 다시 해.
+- 원본 서버가 그림을 막으면 저장한 뒤 "📁 원본 직접 올리기".
+
 ## 사이트 연결 방식
 - 전용 API: Civitai · Reddit(Arctic Shift) · YouTube · Pinterest · X · arca · Wikimedia Commons · Wikipedia · Openverse · Flickr · Internet Archive · The Met · 시카고 미술관 · Danbooru · yande.re · Konachan · DeviantArt
 - 검색 주소: 디시 · 루리웹 · ArtStation · Behance · Unsplash · Pixabay · Pexels · Tumblr · 네이버 이미지 · Pixiv
