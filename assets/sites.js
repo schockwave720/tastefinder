@@ -28,7 +28,15 @@ const SITES = {
   }
 };
 const safeUrl = (u, base) => { try { const x = new URL(String(u || '').trim(), base); return (x.protocol === 'https:' || x.protocol === 'http:') ? x.toString() : ''; } catch (e) { return ''; } };
-async function relayToken() { if (window.VAULT_READY) await window.VAULT_READY; const k = (typeof VAULT !== 'undefined' && VAULT.keys && VAULT.keys.openrouter) || getKey('openrouter'); /* 중계 토큰은 금고의 OpenRouter 키 기준 */ if (!k) throw new Error('🔐 중계(/fetch)를 쓰려면 금고를 열어 줘 (또는 OpenRouter 키를 넣어 줘)'); const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tfrelay:' + k)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+const sha = async t => { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tfrelay:' + t)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); };
+/* 중계 열쇠 후보: 금고의 OpenRouter 키 → 예전에 통했던 열쇠(해시만 기억) → 직접 넣은 OpenRouter 키 */
+async function relayTokens() { if (window.VAULT_READY) await window.VAULT_READY; const v = typeof VAULT !== 'undefined' && VAULT.keys && VAULT.keys.openrouter, m = getKey('openrouter');
+  const c = [v && await sha(v), store('tf_relay_tok'), m && m !== v && await sha(m)].filter(Boolean);
+  if (!c.length) throw Object.assign(new Error('중계 서버 열쇠가 없어 — 맨 위 🔐 금고에 PIN을 한 번 넣어 줘 (한 번 맞으면 이 브라우저가 기억해)'), { tok: true });
+  return [...new Set(c)]; }
+async function relayToken() { return (await relayTokens())[0]; }
+async function relayCall(path) { let last; for (const t of await relayTokens()) { const r = await fetch(relayURL(path), { headers: { 'X-Relay-Token': t } }); const j = await r.json(); if (r.status === 401 && /토큰/.test(j.error || '')) { last = j; if (store('tf_relay_tok') === t) localStorage.removeItem('tf_relay_tok'); continue; } store('tf_relay_tok', t); return j; }
+  throw Object.assign(new Error('중계 서버 열쇠가 안 맞아 — 맨 위 🔐 금고에 PIN을 한 번 넣어 줘. 한 번 맞으면 이 브라우저가 기억해서 다음부턴 안 물어봐'), { tok: true }); }
 
 // 가져오기: 직접(CORS 되면) → 안 되면 중계 /fetch (내가 추가한 호스트만)
 async function siteFetch(site, url, allHosts) {
@@ -38,10 +46,10 @@ async function siteFetch(site, url, allHosts) {
     try { const r = await fetch(url, { credentials: 'omit' }); const text = await r.text(); if (r.ok) return { text, ct: r.headers.get('content-type') || '', finalUrl: r.url || url, via: '직접' }; derr = new Error('HTTP ' + r.status); if (!tryRelay) throw derr; }
     catch (e) { derr = e; if (!tryRelay) throw e; }
   }
-  const tok = await relayToken(), host = SITES.host(site);
+  const host = SITES.host(site);
   const hosts = [...new Set([host, ...(allHosts || [])].filter(Boolean))].join(',');
-  const j = await (await fetch(relayURL('/fetch?url=' + encodeURIComponent(url) + '&hosts=' + encodeURIComponent(hosts)), { headers: { 'X-Relay-Token': tok } })).json();
-  if (j.error) throw new Error('중계: ' + j.error);
+  const j = await relayCall('/fetch?url=' + encodeURIComponent(url) + '&hosts=' + encodeURIComponent(hosts));
+  if (j.error) throw new Error('중계 서버: ' + j.error);
   if (!j.ok) { const WHY = { 451: '이 사이트는 중계 서버가 있는 지역(한국 등)에서 법으로 막혀 있어', 403: '사이트가 자동 접속(봇)을 막았어', 429: '사이트가 너무 자주 왔다고 잠깐 막았어', 404: '그 주소는 없어', 503: '사이트가 봇 확인 화면을 띄웠어', 401: '로그인해야 볼 수 있어' };
     throw Object.assign(new Error(`${WHY[j.status] || '사이트가 거절했어'} (${host}, ${j.status})`), { status: j.status }); }
   return { text: j.text, ct: j.contentType || '', finalUrl: j.finalUrl || url, via: '중계' };

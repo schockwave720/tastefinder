@@ -249,11 +249,11 @@ const HUNT = (() => {
     const tpls = [...new Set([pl.tpl, `https://${host}/search?q={q}`, `https://${host}/?s={q}`, `https://${host}/search?query={q}`, `https://${host}/search/{q}`].filter(Boolean))];
     const q = pl.queries[0]; let out = [];
     const BLOCK = [401, 403, 429, 451, 503];
-    const grab = async (url, label) => { if (p.blocked && p.blocked.status === 451) return []; try { const r = await siteFetch(site, url, hosts); const it = scrapePage(r.text, r.finalUrl).filter(x => (x.url || '') !== `https://${host}/` || x.thumb);
-        hlog(`  🌐 ${label}: ${it.length}개 (${r.via})`); return it.map(x => mk({ src: host, ...x, adult: false })); } catch (e) { hlog(`  🌐 ${label}: ${e.message}`, 'err'); if (BLOCK.includes(e.status) && !p.blocked) p.blocked = { host, status: e.status, url }; return []; } };
-    if (p.link && !/^https?:\/\/[^/]+\/?$/.test(p.link)) out = out.concat(await grab(p.link, '링크 페이지'));
-    for (let i = 0; q && i < tpls.length && out.length < 12; i += 2) out = out.concat(...await Promise.all(tpls.slice(i, i + 2).map(t => grab(t.replace(/\{q\}/g, enc(q)), '검색 ' + t.replace(/^https:\/\/[^/]+/, '').replace(/\?.*/, '?…')))));
-    if (out.length < 4 && !p.blocked) for (const f of ['/feed', '/rss', '/feed.xml', '/rss.xml']) { const it = await grab(`https://${host}${f}`, '피드 ' + f); if (it.length) { const k = tokens(pl.queries.join(' ')); out = out.concat(k.length ? it.filter(x => k.some(t => (x.title + x.text).toLowerCase().includes(t))).concat(it) : it); break; } }
+    const grab = async (url, label) => { if ((p.blocked && p.blocked.status === 451) || p.tokBad) return []; try { const r = await siteFetch(site, url, hosts); const it = scrapePage(r.text, r.finalUrl).filter(x => (x.url || '') !== `https://${host}/` || x.thumb);
+        hlog(`  🌐 ${label}: ${it.length}개 (${r.via})`); return it.map(x => mk({ src: host, ...x, adult: false })); } catch (e) { if (e.tok) { if (!p.tokBad) hlog(`  🔐 ${e.message}`, 'err'); p.tokBad = true; return []; } hlog(`  🌐 ${label}: ${e.message}`, 'err'); if (BLOCK.includes(e.status) && !p.blocked) p.blocked = { host, status: e.status, url }; return []; } };
+    if (p.link && !/^https?:\/\/[^/]+\/?$/.test(p.link)) out = out.concat(await grab(p.link, '준 주소 그대로 열기'));
+    for (let i = 0; q && i < tpls.length && out.length < 12; i += 2) out = out.concat(...await Promise.all(tpls.slice(i, i + 2).map(t => grab(t.replace(/\{q\}/g, enc(q)), '사이트 검색창 ' + t.replace(/^https:\/\/[^/]+/, '').replace(/\?.*/, '?…')))));
+    if (out.length < 4 && !p.blocked) for (const f of ['/feed', '/rss', '/feed.xml', '/rss.xml']) { const it = await grab(`https://${host}${f}`, '새 글 목록 ' + f); if (it.length) { const k = tokens(pl.queries.join(' ')); out = out.concat(k.length ? it.filter(x => k.some(t => (x.title + x.text).toLowerCase().includes(t))).concat(it) : it); break; } }
     if (p.blocked) { const t = pl.tpl || `https://${host}/search?q={q}`; p.blocked.url = p.link || (q ? t.replace(/\{q\}/g, enc(q)) : `https://${host}/`); }
     return out;
   }
@@ -313,7 +313,7 @@ const HUNT = (() => {
     LOGF = log || null;
     try {
       const site = resolveSite(siteIn), p = { ask: ask || siteIn, link: site.link || '', nsfw, kind };
-      hlog(`🎯 ${site.label}${site.run ? ' (전용 연결)' : site.tpl ? ' (검색 주소)' : site.multi ? '' : ' (아무 사이트 모드)'}${site.note ? ' · ' + site.note : ''}`);
+      hlog(`🎯 ${site.label}${site.run ? ' (전용 통로)' : site.tpl ? ' (검색 주소)' : site.multi ? '' : ' (아무 사이트 모드)'}${site.note ? ' · ' + site.note : ''}`);
       const pl = ask ? await plan(ask, site, kind) : { queries: [''], tags: [], kind, host: site.host, tpl: '' };
       if (pl.known) { const k2 = resolveSite(pl.known); if (k2.run || k2.tpl) { Object.assign(site, k2); site.unknown = false; pl.host = k2.host; pl.tpl = k2.tpl || ''; hlog(`🧭 "${siteIn}" → ${k2.label}`); } }
       p.tags = pl.tags; p.kind = pl.kind;
@@ -321,9 +321,9 @@ const HUNT = (() => {
       const take = async (label, fn) => { try { const it = await fn(); hlog(`✓ ${label}: ${it.length}개`); lists.push(it); } catch (e) { hlog(`✗ ${label}: ${e.message}`, 'err'); } };
       if (site.multi) await Promise.all([...MULTI.map((f, i) => take(['Openverse', 'Wikimedia Commons', 'Internet Archive'][i], () => f(pl.queries[0], p))), take('🔎 AI 웹검색', () => aiWeb('', pl, p))]);
       else if (site.run) {
-        if (site.link && !ask) await take('링크 페이지', () => site.run === HUNT_X ? site.run('', p) : generic(site.host, pl, p));
+        if (site.link && !ask) await take('준 주소 그대로 열기', () => site.run === HUNT_X ? site.run('', p) : generic(site.host, pl, p));
         else for (const q of pl.queries.slice(0, 2)) { await take(`${site.label} "${q}"`, () => site.run(q, p)); if (lists.flat().length >= N) break; }
-        if (lists.flat().length < 6 && site.link && !/^https?:\/\/[^/]+\/?$/.test(site.link)) await take('링크 페이지', () => generic(site.host, pl, p));
+        if (lists.flat().length < 6 && site.link && !/^https?:\/\/[^/]+\/?$/.test(site.link)) await take('준 주소 그대로 열기', () => generic(site.host, pl, p));
       } else {
         const host = site.host || pl.host || (site.unknown && /^[a-z0-9-]+$/i.test(norm(site.name)) ? norm(site.name) + '.com' : '');
         if (!host) throw new Error(`"${site.name}"이(가) 어느 사이트인지 모르겠어 — 주소(예: example.com)나 링크로 넣어 줘` + (aiReady() ? '' : ' (금고를 열면 AI가 이름으로 찾아 줘)'));

@@ -9,10 +9,15 @@ function relayURL(path) {
   if (!r) throw new Error('중계 주소가 없어서 건너뜀 (⚙️ 설정 → 중계 주소)');
   return r + path;
 }
+const UPWHY = { 429: '"너무 자주 온다"며 잠깐 막았어', 403: '자동 접속(봇)을 막았어', 451: '이 지역에선 법으로 막혀 있어', 503: '봇 확인 화면을 띄웠어', 404: '그 주소가 없대', 401: '로그인해야 보여 준대', 500: '사이트 쪽이 고장났어', 502: '사이트가 응답을 안 해' };
+function plainUp(msg) { const m = String(msg).match(/upstream (\d+)\s*(\S*)/); if (!m) return msg; const h = m[2] || '사이트'; return `${h}가 ${UPWHY[m[1]] || '거절했어'} (${m[1]})`; }
 async function relayJSON(path) {
-  const j = await (await fetch(relayURL(path))).json();
-  if (j.error) throw new Error(j.error);
-  return j.items || [];
+  for (let t = 0; ; t++) {
+    const j = await (await fetch(relayURL(path))).json();
+    if (j.error && /upstream 429/.test(j.error) && t < 2) { await new Promise(r => setTimeout(r, 1500 * (t + 1) + Math.random() * 500)); continue; } // 429면 쉬었다가 두 번 더
+    if (j.error) throw Object.assign(new Error(plainUp(j.error)), { status: +((j.error.match(/upstream (\d+)/) || [])[1]) || 0 });
+    return j.items || [];
+  }
 }
 const unesc = s => (s || '').replace(/&amp;/g, '&');
 function redditItem(d) {

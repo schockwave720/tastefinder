@@ -133,7 +133,16 @@ window.onCollect = (items, job) => { const J = JOBS[job]; if (!J) return; const 
   J.n += k; J.note.innerHTML = `🖐 네 브라우저에서 +${J.n}개 모았어`; J.sec.querySelector('small').textContent = `${J.sec.querySelectorAll('.tcell').length}개`; };
 window.onHuntDone = d => { const J = JOBS[d.job]; if (!J) return; const done = J.done; J.done = null; if (done) done();
   J.note.innerHTML = d.error ? `🖐 실패: ${esc(d.error)}` : J.n ? `🖐 네 브라우저(내 로그인)에서 ${J.n}개 모았어` : `🖐 그 창에서 그림을 못 찾았어 — 창을 앞에 열어 뒀어. 로그인이 필요하면 거기서 로그인(“로그인 상태 유지” 체크)하고 다시 🔍 눌러 — 다음부턴 기억돼. 한국에서 막힌 사이트면 VPN을 켜고.`; };
-function paintExt() { const e = byId('extState'); if (e) e.innerHTML = INBOX.ext ? `<span style="color:var(--a)">수집기 연결됨 v${esc(INBOX.ver)}</span>${/^1\./.test(INBOX.ver) ? ' · ⚠ 옛 버전이야 — 새 <a href="downloads/collector.zip" download>collector.zip</a>으로 바꿔 줘' : ''}` : '수집기 안 보임 — <a href="downloads/collector.zip" download>collector.zip</a> 설치 필요'; }
+// 수집기가 뭔지 + 설치법 (전문용어 없이)
+const EXT_HELP = `<b>수집기</b> = 크롬에 붙이는 작은 도우미야. 우리 앱은 서버에서 사이트를 읽는데, 로그인이 필요하거나 한국에서 막힌 사이트는 서버가 못 들어가. 수집기를 깔면 <b>네 크롬이 직접</b> 그 사이트를 열고(네 로그인 그대로) 스크롤하며 그림을 모아서 여기로 보내 줘. 비밀번호는 안 건드려.
+  <ol><li><a href="downloads/collector.zip" download>collector.zip</a> 받아서 압축 풀기</li><li>크롬 주소창에 <code>chrome://extensions</code> → 오른쪽 위 <b>개발자 모드</b> 켜기 (예전 수집기가 있으면 먼저 <b>삭제</b>)</li><li><b>압축해제된 확장 프로그램 로드</b> → 방금 푼 폴더 고르기 → 이 탭 새로고침</li></ol>
+  그다음 크롬에서 아카라이브·pixiv·reddit 등에 한 번 로그인(“로그인 상태 유지” 체크)해 두면 끝. 다음부턴 알아서 들어가.`;
+function extNeed(sec, s, info) {
+  const url = HUNT.browseUrl(s.name, info.q, info.tags, info.host, info.tpl), d = document.createElement('div'); d.className = 'blocked';
+  d.innerHTML = `🖐 여기서 못 찾았어. <b>네 크롬으로 직접 뒤지면</b> 찾을 수 있는데, 그러려면 <b>수집기</b>가 깔려 있어야 해 (지금 안 보여).${url ? ` 일단 손으로 보려면 <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">↗ ${esc(s.name)} 검색을 새 창으로 열기</a>.` : ''}<details style="margin-top:6px"><summary>수집기가 뭐고 어떻게 깔아?</summary>${EXT_HELP}</details>`;
+  sec.insertBefore(d, sec.querySelector('.thumbs'));
+}
+function paintExt() { const e = byId('extState'); if (e) e.innerHTML = INBOX.ext ? `<span style="color:var(--a)">수집기 연결됨 v${esc(INBOX.ver)}</span>${/^1\./.test(INBOX.ver) ? ' · ⚠ 옛 버전이야 — 새 <a href="downloads/collector.zip" download>collector.zip</a>으로 바꿔 줘' : ''}` : '🧩 수집기(크롬 도우미)가 아직 안 깔렸어 — <a href="#" onclick="this.nextElementSibling.hidden=!this.nextElementSibling.hidden;return false">이게 뭐야? 설치법</a><div hidden class="muted" style="margin-top:4px">' + EXT_HELP + '</div>'; }
 
 // ---------- ⑤ 썸네일 ----------
 function cell(c) {
@@ -163,14 +172,14 @@ async function go() {
       if (items.length > 1 && PREFS.mode() === 'rank' && HUNT.aiReady()) { lines[k] = `🤖 ${s.name}: ${items.length}개를 내 취향 순으로 고르는 중…`; upd(); items = await HUNT.rerank(items, ask); }
       const grid = sec.querySelector('.thumbs'); items.forEach(c => grid.appendChild(cell(c))); total += items.length;
       const wantB = byId('viaBrowser').checked || items.length < 3;
-      if (wantB && INBOX.ext) browseHunt(sec, s, items); else if (items.blocked) sec.insertBefore(blockedHint(items.blocked), grid);
+      if (wantB && INBOX.ext) browseHunt(sec, s, items); else if (items.length < 3 && !INBOX.ext) extNeed(sec, s, items); else if (items.blocked) sec.insertBefore(blockedHint(items.blocked), grid);
       sec.querySelector('small').textContent = items.length ? `${items.length}개` : '못 찾았어 (자세한 기록 참고)';
-      lines[k] = items.length ? `✓ ${s.name}: ${items.length}개` : items.blocked ? `🚧 ${s.name}: 중계로는 막힌 사이트 — 아래 안내대로 네 브라우저로 열고 수집기로 모아 줘` : `✗ ${s.name}: 0개`;
+      lines[k] = items.length ? `✓ ${s.name}: ${items.length}개` : INBOX.ext ? `🖐 ${s.name}: 여기선 0개 — 네 크롬 작은 창으로 직접 뒤지는 중…` : items.blocked ? `🚧 ${s.name}: 중계로는 막힌 사이트 — 아래 안내대로 네 브라우저로 열고 수집기로 모아 줘` : `✗ ${s.name}: 0개`;
       if (items.blocked && !items.length) sec.querySelector('small').textContent = '막힘 — 네 브라우저로';
-    } catch (e) { sec.querySelector('small').textContent = '실패'; lines[k] = `✗ ${s.name}: ${e.message}`; if (INBOX.ext) browseHunt(sec, s, { q: ask, tags: [] }); }
+    } catch (e) { sec.querySelector('small').textContent = '실패'; lines[k] = `✗ ${s.name}: ${e.message}`; if (INBOX.ext) browseHunt(sec, s, { q: ask, tags: [] }); else extNeed(sec, s, { q: ask, tags: [] }); }
     upd(); } };
   await Promise.all([worker(), worker(), worker()]);
-  lines.z = !total && document.querySelector('.blocked') ? '→ 막힌 사이트는 🚧 안내를 따라 해 줘' : total ? `→ 모두 ${total}개 · 썸네일을 누르면 크게, 💾 저장, ↗ 원래 사이트` : '→ 하나도 못 찾았어. 찾는 말을 짧게(영어도) 바꾸거나, ① 에 Gemini/Claude 같은 🔎 AI 키를 넣어 봐.';
+  lines.z = !total && document.querySelector('.blocked') ? '→ 막힌 사이트는 🚧 안내를 따라 해 줘' : total ? `→ 모두 ${total}개 · 썸네일을 누르면 크게, 💾 저장, ↗ 원래 사이트` : (INBOX.ext ? '→ 서버로는 못 찾았어. 지금 네 크롬이 직접 뒤지는 중이야 — 조금만 기다려.' : '→ 서버로는 못 찾았어. 로그인이 필요하거나 막힌 사이트야. 아래 🖐 안내대로 수집기(크롬 도우미)를 깔면 네 크롬이 직접 찾아와.');
   upd(); btn.disabled = false;
 }
 
