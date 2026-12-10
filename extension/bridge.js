@@ -5,7 +5,7 @@
   if (!OK.test(location.origin)) return;
   const VER = chrome.runtime.getManifest().version;
   const post = m => window.postMessage({ tf: 'collector', ...m }, location.origin);
-  chrome.runtime.onMessage.addListener(msg => { if (msg && msg.cmd === 'push') post({ type: 'push', items: msg.items || [], page: msg.page || '' }); });
+  chrome.runtime.onMessage.addListener(msg => { if (msg && msg.cmd === 'push') post({ type: 'push', items: msg.items || [], page: msg.page || '', job: msg.job || '' }); });
   window.addEventListener('message', e => {
     if (e.source !== window || e.origin !== location.origin) return;
     const d = e.data; if (!d || d.tf !== 'app') return;
@@ -13,6 +13,7 @@
       if (d.type === 'ping') post({ type: 'hello', version: VER });
       else if (d.type === 'get') chrome.runtime.sendMessage({ cmd: 'getInbox' }, r => post({ type: 'inbox', items: (r && r.items) || [] }));
       else if (d.type === 'clear') chrome.runtime.sendMessage({ cmd: 'clearInbox' });
+      else if (d.type === 'hunt' && /^https:\/\//.test(String(d.url || ''))) chrome.runtime.sendMessage({ cmd: 'hunt', url: String(d.url), seconds: Math.min(60, Math.max(5, +d.seconds || 15)), job: String(d.job || '') }, r => post({ type: 'huntDone', job: d.job, ...(r || {}) }));
     } catch (err) { /* 확장프로그램이 새로 로드됨 — 탭 새로고침 필요 */ }
   });
   post({ type: 'hello', version: VER });

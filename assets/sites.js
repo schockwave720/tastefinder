@@ -162,7 +162,8 @@ window.addEventListener('message', e => {
   const d = e.data; if (!d || typeof d !== 'object') return;
   if (d.tf === 'collector' && e.source === window && e.origin === location.origin) { // 확장프로그램 다리(bridge)만: 같은 창 + 같은 출처
     if (d.type === 'hello') { INBOX.ext = true; INBOX.ver = String(d.version || ''); paintInbox(); window.postMessage({ tf: 'app', type: 'get' }, location.origin); }
-    else if (d.type === 'push' || d.type === 'inbox') { const n = inboxAdd(d.items); if (n && window.onInbox) window.onInbox(n, d.page || ''); }
+    else if (d.type === 'push' || d.type === 'inbox') { const n = inboxAdd(d.items); if (d.job && window.onCollect) window.onCollect((d.items || []).map(inboxClean).filter(Boolean), String(d.job), d.page || ''); if (n && window.onInbox) window.onInbox(n, d.page || ''); }
+    else if (d.type === 'huntDone') { if (window.onHuntDone) window.onHuntDone(d); }
   } else if (d.tf === 'bookmarklet' && e.source && e.source === window.opener && window.__tfBmNonce && d.nonce === window.__tfBmNonce) { // 북마클릿: 이 탭을 연 바로 그 창에서, 내가 보낸 난수와 함께 온 것만
     const n = inboxAdd(d.items); if (window.onInbox) window.onInbox(n, d.page || '');
   }

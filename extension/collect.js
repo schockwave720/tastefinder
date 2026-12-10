@@ -79,9 +79,10 @@
     }
     return out;
   }
+  let JOB = '';
   async function send(items) {
     if (!items.length) return { n: 0 };
-    try { return await chrome.runtime.sendMessage({ cmd: 'items', items, page: HOST }) || {}; } catch (e) { return { error: '확장프로그램 연결이 끊겼어 — 페이지를 새로고침해 줘' }; }
+    try { return await chrome.runtime.sendMessage({ cmd: 'items', items, page: HOST, job: JOB }) || {}; } catch (e) { return { error: '확장프로그램 연결이 끊겼어 — 페이지를 새로고침해 줘' }; }
   }
   let stop = false;
   async function collectOnce() { const r = await send(scan(false)); return r; }
@@ -99,7 +100,7 @@
     if (!msg) return;
     if (msg.cmd === 'collect') { collectOnce().then(r => send2({ ...r, site: A ? A.name : HOST })); return true; }
     if (msg.cmd === 'collectAll') { send(scan(true)).then(r => send2({ ...r, site: A ? A.name : HOST })); return true; }
-    if (msg.cmd === 'scrollCollect') { scrollCollect(msg.seconds || 20).then(r => send2({ ...r, site: A ? A.name : HOST })); return true; }
+    if (msg.cmd === 'scrollCollect') { JOB = msg.job || ''; scrollCollect(msg.seconds || 20).then(r => send2({ ...r, site: A ? A.name : HOST })); return true; }
     if (msg.cmd === 'stop') { stop = true; send2({ ok: true }); }
     if (msg.cmd === 'ping') send2({ ok: true, host: HOST, adapter: A ? A.name : null });
   });

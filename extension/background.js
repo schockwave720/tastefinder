@@ -37,21 +37,39 @@ async function addToInbox(items) {
     await chrome.storage.local.set({ inbox: all }); return { added, total: all.length };
   });
 }
-async function pushToApp(items, page) {
+async function pushToApp(items, page, job) {
   const tabs = await chrome.tabs.query({ url: APP_URLS }); let ok = 0;
-  for (const t of tabs) { try { await chrome.tabs.sendMessage(t.id, { cmd: 'push', items, page }); ok++; } catch (e) { /* 그 탭에 다리가 없음(새로고침 필요) */ } }
+  for (const t of tabs) { try { await chrome.tabs.sendMessage(t.id, { cmd: 'push', items, page, job: job || '' }); ok++; } catch (e) { /* 그 탭에 다리가 없음(새로고침 필요) */ } }
   return { appTabs: tabs.length, delivered: ok };
 }
-async function handleItems(items, page) {
+async function handleItems(items, page, job) {
   const clean = (items || []).slice(0, 400).map(x => ({ ...x, id: x.id || hash(x.video || x.thumb || x.url), ts: x.ts || Date.now() }));
   await enrich(clean, 10000);
-  const r = await addToInbox(clean); const p = await pushToApp(clean, page);
+  const r = await addToInbox(clean); const p = await pushToApp(clean, page, job);
   return { ...r, ...p, thumbs: clean.filter(x => x.thumbData).length, n: clean.length };
 }
 chrome.runtime.onMessage.addListener((msg, sender, send) => {
   if (!msg) return;
-  if (msg.cmd === 'items') { handleItems(msg.items, msg.page).then(send, e => send({ error: String(e) })); return true; }
+  if (msg.cmd === 'items') { handleItems(msg.items, msg.page, msg.job).then(send, e => send({ error: String(e) })); return true; }
   if (msg.cmd === 'getInbox') { chrome.storage.local.get('inbox').then(r => send({ items: r.inbox || [] })); return true; }
   if (msg.cmd === 'clearInbox') { lock(() => chrome.storage.local.set({ inbox: [] })).then(() => send({ ok: true })); return true; }
   if (msg.cmd === 'status') { Promise.all([chrome.storage.local.get('inbox'), chrome.tabs.query({ url: APP_URLS })]).then(([r, t]) => send({ total: (r.inbox || []).length, appTabs: t.length })); return true; }
 });
+
+// 🖐 그림발굴이 시킨 "내 브라우저로 직접 뒤지기": 작은 창(포커스 안 뺏음)으로 검색 주소를 열고 → 다 뜨면 스크롤하며 수집 → 그림발굴 탭으로 보냄 → 창 닫기.
+// 내 브라우저의 로그인(쿠키)이 그대로 쓰임. 비밀번호·쿠키는 읽지도 저장하지도 않음. 0개면(로그인 필요 등) 창을 앞으로 띄워서 내가 보게 함.
+const waitLoad = (tabId, ms) => new Promise(res => { let done = false; const fin = () => { if (!done) { done = true; chrome.tabs.onUpdated.removeListener(on); res(); } };
+  const on = (id, info) => { if (id === tabId && info.status === 'complete') setTimeout(fin, 1500); }; chrome.tabs.onUpdated.addListener(on); setTimeout(fin, ms); });
+async function hunt(url, seconds, job) {
+  const w = await chrome.windows.create({ url, focused: false, type: 'normal', width: 1100, height: 900, left: 40, top: 40 });
+  const tab = w.tabs[0]; await waitLoad(tab.id, 30000);
+  let r = {};
+  try {
+    try { await chrome.tabs.sendMessage(tab.id, { cmd: 'ping' }); } catch (e) { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['collect.js'] }); }
+    r = await chrome.tabs.sendMessage(tab.id, { cmd: 'scrollCollect', seconds, job }) || {};
+  } catch (e) { r = { error: String(e.message || e) }; }
+  if ((r.n || 0) > 0) { try { await chrome.windows.remove(w.id); } catch (e) { } }
+  else { try { await chrome.windows.update(w.id, { focused: true }); } catch (e) { } r.leftOpen = true; }
+  return { n: r.n || 0, added: r.added || 0, error: r.error || '', leftOpen: !!r.leftOpen, url };
+}
+chrome.runtime.onMessage.addListener((msg, sender, send) => { if (msg && msg.cmd === 'hunt') { hunt(msg.url, msg.seconds || 15, msg.job).then(send, e => send({ error: String(e) })); return true; } });

@@ -95,6 +95,9 @@ main{max-width:1200px}
   <div class="gorow">
     <select id="kind" style="width:auto"><option value="image">그림·사진</option><option value="video">영상</option><option value="any">전부</option><option value="text">글</option></select>
     <button id="go">🔍 찾기</button>
+    <label class="chip" style="margin:0" title="수집기 확장프로그램이 네 크롬에서 사이트 검색을 작은 창으로 열고, 네 로그인 그대로 스크롤하며 그림을 모아 와"><input type="checkbox" id="viaBrowser"> 🖐 내 브라우저(내 로그인)로도 직접 뒤지기</label>
+    <select id="browseSecs" style="width:auto" title="사이트마다 스크롤할 시간"><option value="15">15초씩</option><option value="30">30초씩</option><option value="60">60초씩</option></select>
+    <span class="muted" id="extState"></span>
   </div>
   <div id="status"></div>
   <details style="margin-top:6px"><summary class="muted">자세한 기록</summary><div id="detail"></div></details>

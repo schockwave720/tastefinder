@@ -154,6 +154,16 @@ const HUNT = (() => {
     { k: ['pixiv', '픽시브', '픽시', '픽브'], host: 'pixiv.net', tpl: 'https://www.pixiv.net/ajax/search/artworks/{q}?word={q}&order=popular_d&mode=all&p=1', note: '픽시브 그림 서버는 다른 곳에서 부르는 걸 막아서 썸네일이 깨질 수 있어 → 로그인한 탭에서 📥 수집기를 쓰는 게 확실해' }
   ];
   const HUNT_X = A.x;
+  // 🖐 내 브라우저(로그인)로 열 검색 주소 — 수집기 확장이 이 주소를 작은 창으로 열고 스크롤하며 모음
+  const BROWSE = { reddit: 'https://old.reddit.com/search?q={q}&include_over_18=on&sort=top&t=year', arca: 'https://arca.live/b/{board}?target=all&keyword={q}', x: 'https://x.com/search?q={q}&f=media', pinterest: 'https://www.pinterest.com/search/pins/?q={q}', pixiv: 'https://www.pixiv.net/tags/{q}/artworks', civitai: 'https://civitai.com/search/images?query={q}', danbooru: 'https://danbooru.donmai.us/posts?tags={tags}', yandere: 'https://yande.re/post?tags={tags}', konachan: 'https://konachan.com/post?tags={tags}', deviantart: 'https://www.deviantart.com/search?q={q}', youtube: 'https://www.youtube.com/results?search_query={q}', wikimedia: 'https://commons.wikimedia.org/w/index.php?search={q}&title=Special:MediaSearch&type=image', openverse: 'https://openverse.org/search/image?q={q}', flickr: 'https://www.flickr.com/search/?text={q}' };
+  const KNOWN_BROWSE = { 'xhamster.com': 'https://xhamster.com/search/{q}', 'pornhub.com': 'https://www.pornhub.com/video/search?search={q}', 'rule34.xxx': 'https://rule34.xxx/index.php?page=post&s=list&tags={tags}', 'gelbooru.com': 'https://gelbooru.com/index.php?page=post&s=list&tags={tags}', 'e621.net': 'https://e621.net/posts?tags={tags}', 'instagram.com': 'https://www.instagram.com/explore/search/keyword/?q={q}', 'tumblr.com': 'https://www.tumblr.com/search/{q}', 'naver.com': 'https://search.naver.com/search.naver?where=image&query={q}' };
+  function browseUrl(siteIn, q, tags, hostGuess, tplGuess) {
+    const r = resolveSite(siteIn); if (r.link && !/^https?:\/\/[^/]+\/?$/.test(r.link)) return r.link;
+    const host = r.host || hostGuess || '', key = r.k ? r.k[0] : '';
+    let t = BROWSE[key] || KNOWN_BROWSE[host.replace(/^www\./, '')] || r.tpl || tplGuess || (host ? `https://${host}/search?q={q}` : '');
+    if (!t || !q) return host ? `https://${host}/` : '';
+    return t.replace(/\{board\}/g, store('tf_arca') || 'aiart').replace(/\{tags\}/g, enc((tags && tags.length ? tags : tokens(q)).slice(0, 2).join(' '))).replace(/\{q\}/g, enc(q));
+  }
   const norm = s => String(s || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[\s_\-]/g, '').replace(/\/.*$/, '');
   const MULTI = [A.openverse, A.commons, A.archive];
   // 대충 쓴 이름: 사이트 꼬리(.com·사이트·닷컴) 떼고, 앞부분 일치 → 편집 거리(오타 1~2자)로 가장 가까운 것
@@ -323,10 +333,10 @@ const HUNT = (() => {
       const all = [], seen = new Set();
       for (let i = 0; lists.some(l => l[i]); i++) for (const l of lists) { const x = l[i]; if (x && !seen.has(x.id) && (x.thumb || x.full || x.video || x.url !== '#')) { seen.add(x.id); all.push(x); } }
       let items = all.filter(x => kindOk(x, pl.kind)); if (!items.length && all.length) items = all;
-      const res = rankLocal(items, pl).slice(0, N); res.blocked = p.blocked || null; return res;
+      const res = rankLocal(items, pl).slice(0, N); res.blocked = p.blocked || null; res.q = pl.queries[0] || ask; res.tags = pl.tags; res.host = site.host || pl.host || ''; res.tpl = pl.tpl || site.tpl || ''; return res;
     } finally { }
   }
-  return { find, resolveSite, scrapePage, DIRY, A, aiReady, searcher, pickSites, rerank };
+  return { find, browseUrl, resolveSite, scrapePage, DIRY, A, aiReady, searcher, pickSites, rerank };
 })();
 
 // ---------- 🔍 크게 보기 + 💾 저장 (모든 결과 공통) ----------
