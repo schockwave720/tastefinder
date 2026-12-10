@@ -146,7 +146,6 @@ const HUNT = (() => {
   const tokens = q => String(q || '').toLowerCase().split(/[\s,]+/).filter(t => t.length > 1).slice(0, 6);
 
   // ---------- AI 계획: 지시사항 → 검색어/태그/종류, 모르는 사이트 이름 → 도메인·검색 주소 ----------
-  const aiReady = () => !!(getKey('openrouter') || ['gemini', 'xai', 'deepseek', 'anthropic', 'groq', 'cerebras'].some(k => getKey(k)));
   async function plan(ask, site, kind) {
     const base = { queries: [ask], tags: [], kind, host: site.host || '', tpl: site.tpl || '' };
     if (!aiReady()) return base;
@@ -187,23 +186,40 @@ const HUNT = (() => {
     if (out.length < 4) for (const f of ['/feed', '/rss', '/feed.xml', '/rss.xml']) { const it = await grab(`https://${host}${f}`, '피드 ' + f); if (it.length) { const k = tokens(pl.queries.join(' ')); out = out.concat(k.length ? it.filter(x => k.some(t => (x.title + x.text).toLowerCase().includes(t))).concat(it) : it); break; } }
     return out;
   }
-  // AI 웹검색: Gemini + Google 검색 도구로 site:도메인 페이지 주소를 받고, 각 페이지를 열어 대표 그림/영상/글을 뽑는다.
+  // AI 웹검색: 고른 AI(없으면 검색 되는 첫 AI)의 웹검색 도구로 site:도메인 페이지 주소를 받고, 각 페이지를 열어 대표 그림/영상/글을 뽑는다.
+  // Gemini = Google 검색 · Claude = web_search(allowed_domains) · OpenAI/Grok = Responses API web_search
+  const SEARCHERS = ['gemini', 'anthropic', 'openai', 'xai'];
+  function searcher() {
+    const sel = MODELS.manual(), prov = sel.startsWith('gemini:') ? 'gemini' : sel.startsWith('anthropic:') ? 'anthropic' : sel.startsWith('oa:') ? sel.split(':')[1] : '';
+    const order = [prov, ...SEARCHERS].filter(p => SEARCHERS.includes(p) && getKey(p));
+    if (!order.length) return null;
+    const p = order[0], L = DIR.lists || {}, mine = p === prov ? sel.split(':').slice(p === 'gemini' || p === 'anthropic' ? 1 : 2).join(':') : '';
+    const model = mine || (L[p] || [])[0] || { gemini: 'gemini-flash-latest', anthropic: 'claude-sonnet-4-5', openai: 'gpt-5', xai: 'grok-4' }[p];
+    return { p, model };
+  }
+  async function aiWebCall(p, model, prompt, host) {
+    const post = async (url, headers, body) => { const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) }); const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(p + ' ' + r.status + ' ' + JSON.stringify(j.error || '').slice(0, 140)); return j; };
+    if (p === 'gemini') return post(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'x-goog-api-key': getKey('gemini') }, { contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.2 } });
+    if (p === 'anthropic') return post('https://api.anthropic.com/v1/messages', { 'x-api-key': getKey('anthropic'), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' }, { model, max_tokens: 2000, messages: [{ role: 'user', content: prompt }], tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4, ...(host ? { allowed_domains: [host] } : {}) }] });
+    if (p === 'openai') return post('https://api.openai.com/v1/responses', { Authorization: 'Bearer ' + getKey('openai') }, { model, input: prompt, tools: [{ type: 'web_search', ...(host ? { filters: { allowed_domains: [host] } } : {}) }] });
+    if (p === 'xai') return post('https://api.x.ai/v1/responses', { Authorization: 'Bearer ' + getKey('xai') }, { model, input: [{ role: 'user', content: prompt }], tools: [{ type: 'web_search', ...(host ? { allowed_domains: [host] } : {}) }] });
+    throw new Error('웹검색 안 되는 AI: ' + p);
+  }
   async function aiWeb(host, pl, p) {
-    const key = getKey('gemini'); if (!key) return [];
-    const model = ((DIR.lists || {}).gemini || [])[0] || 'gemini-flash-latest';
-    const prompt = `Google 검색으로 ${host ? 'site:' + host + ' 안에서 ' : ''}다음 지시사항에 가장 잘 맞는 개별 페이지(${{ image: '그림·사진', video: '영상', text: '글', doc: '문서·PDF' }[pl.kind] || '그림·영상·글'})를 최대 15개 찾아라. 지시사항: ${p.ask}\n검색어 힌트: ${pl.queries.join(' / ')}\n출력은 한 줄에 하나씩 실제 페이지의 전체 https 주소만. 설명 금지. 없는 주소를 지어내지 마라.`;
-    const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { method: 'POST', headers: { 'x-goog-api-key': key, 'Content-Type': 'application/json' }, body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: prompt }] }], tools: [{ google_search: {} }], generationConfig: { temperature: 0.2 } }) });
-    const j = await r.json(); if (!r.ok) throw new Error('Gemini ' + r.status + ' ' + JSON.stringify(j.error || '').slice(0, 120));
-    const c = (j.candidates || [])[0] || {}, text = ((c.content || {}).parts || []).map(x => x.text || '').join('\n');
-    let urls = [...new Set((text.match(/https?:\/\/[^\s<>"')\]]+/g) || []).map(u => u.replace(/[.,;]+$/, '')))].filter(u => !/vertexaisearch|google\.com\/search/.test(u));
+    const s = searcher(); if (!s) return [];
+    const prompt = `웹 검색으로 ${host ? 'site:' + host + ' 안에서 ' : ''}다음 지시사항에 가장 잘 맞는 개별 페이지(${{ image: '그림·사진', video: '영상', text: '글', doc: '문서·PDF' }[pl.kind] || '그림·영상·글'})를 최대 15개 찾아라. 지시사항: ${p.ask}\n검색어 힌트: ${pl.queries.join(' / ')}\n출력은 한 줄에 하나씩 실제 페이지의 전체 https 주소만. 설명 금지. 없는 주소를 지어내지 마라.`;
+    const j = await aiWebCall(s.p, s.model, prompt, host);
+    const raw = JSON.stringify(j).replace(/\\n/g, ' ').replace(/\\u0026/g, '&');
+    let urls = [...new Set((raw.match(/https?:\/\/[^\s<>"'\\)\]]+/g) || []).map(u => u.replace(/[.,;]+$/, '')))].filter(u => !/vertexaisearch|google\.com\/search|googleapis\.com|anthropic\.com|openai\.com|x\.ai\/|gstatic/.test(u));
     if (host) urls = urls.filter(u => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); });
-    hlog(`  🔎 AI 웹검색(${model}): 페이지 ${urls.length}개`);
+    hlog(`  🔎 AI 웹검색(${s.p} ${s.model}): 페이지 ${urls.length}개`);
     const hs = [...new Set(urls.map(hostOf).concat(host ? [host] : []))];
     const pages = await Promise.all(urls.slice(0, 12).map(async u => { try { const h = hostOf(u), rr = await siteFetch({ name: h, url: `https://${h}/`, via: 'auto', type: 'html' }, u, hs);
       const it = scrapePage(rr.text, rr.finalUrl); const first = it.find(x => x.thumb || x.video) || it[0]; return first ? [mk({ src: '🔎 ' + h, ...first, url: u, adult: false }), ...it.filter(x => x !== first && (x.thumb || x.video)).slice(0, 3).map(x => mk({ src: '🔎 ' + h, ...x, adult: false }))] : [mk({ src: '🔎 ' + h, url: u, title: u })]; }
       catch (e) { return [mk({ src: '🔎 ' + hostOf(u), url: u, title: decodeURIComponent(u.split('/').filter(Boolean).pop() || u).replace(/[-_]/g, ' ') })]; } }));
     return pages.flat();
   }
+  const aiReady = () => !!(getKey('openrouter') || ['gemini', 'xai', 'deepseek', 'anthropic', 'groq', 'cerebras', 'openai', 'moonshot', 'inception'].some(k => getKey(k)));
 
   // ---------- 정렬 · 걸러내기 ----------
   function rankLocal(items, pl) {
@@ -239,33 +255,9 @@ const HUNT = (() => {
       for (let i = 0; lists.some(l => l[i]); i++) for (const l of lists) { const x = l[i]; if (x && !seen.has(x.id) && (x.thumb || x.full || x.video || x.url !== '#')) { seen.add(x.id); all.push(x); } }
       let items = all.filter(x => kindOk(x, pl.kind)); if (!items.length && all.length) items = all;
       return rankLocal(items, pl).slice(0, N);
-    } finally { LOGF = null; }
+    } finally { }
   }
-  async function hunt() {
-    const btn = document.getElementById('hGo'), ask = document.getElementById('hAsk').value.trim(), siteIn = document.getElementById('hSite').value.trim();
-    const kind = document.getElementById('hKind').value, N = Math.max(10, Math.min(120, +document.getElementById('hN').value || 40));
-    store('tf_h_ask', ask); store('tf_h_site', siteIn); store('tf_h_kind', kind);
-    if (!ask && !/^https?:\/\//.test(siteIn)) { hlog('지시사항을 적어 줘 (링크만 넣으면 그 페이지를 통째로 긁어)', 'err'); return; }
-    btn.disabled = true; document.getElementById('hLog').innerHTML = ''; document.getElementById('results').innerHTML = ''; document.getElementById('legend').style.display = 'none';
-    try {
-      let items = await find({ siteIn, ask, kind, N, nsfw: document.getElementById('nsfw').checked });
-      if (!items.length) throw new Error('찾은 게 0개야. 지시사항을 짧게 바꾸거나, 사이트 링크(검색 결과 페이지)를 직접 붙여 봐. 로그인해야 보이는 곳은 📥 수집기로.');
-      items.forEach((c, i) => c.key = 'c' + (i + 1));
-      if (document.getElementById('aiReview').checked && aiReady()) { hlog(`🤖 ${items.length}개를 지시사항 기준으로 AI 검수 중…`); render(await score(items, ask)); }
-      else { hlog(`→ ${items.length}개 썸네일 (누르면 크게 · 💾 저장)`); renderPlain(items); }
-      document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    } catch (e) { hlog('오류: ' + e.message, 'err'); }
-    finally { btn.disabled = false; }
-  }
-  function init() {
-    if (!document.getElementById('hGo')) return;
-    const $$ = id => document.getElementById(id);
-    $$('hAsk').value = store('tf_h_ask') || ''; $$('hSite').value = store('tf_h_site') || ''; $$('hKind').value = store('tf_h_kind') || 'any';
-    $$('hSiteList').innerHTML = DIRY.map(d => `<option value="${esc(d.k[0])}">${esc(d.k.slice(1, 3).join(' · '))}</option>`).join('');
-    $$('hGo').onclick = hunt; $$('hAsk').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) hunt(); }; $$('hSite').onkeydown = e => { if (e.key === 'Enter') hunt(); };
-    $$('hSites').textContent = DIRY.map(d => d.k[0]).join(' · ');
-  }
-  return { init, hunt, find, resolveSite, scrapePage, DIRY, A, aiReady };
+  return { find, resolveSite, scrapePage, DIRY, A, aiReady, searcher };
 })();
 
 // ---------- 🔍 크게 보기 + 💾 저장 (모든 결과 공통) ----------
@@ -274,7 +266,7 @@ const LB = (() => {
   const extOf = (u, ct) => { const m = String(u).split(/[?#]/)[0].match(/\.(jpe?g|png|webp|gif|avif|mp4|webm|mov|pdf)$/i); if (m) return m[1].toLowerCase().replace('jpeg', 'jpg'); const t = (ct || '').split('/')[1] || ''; return { jpeg: 'jpg', png: 'png', webp: 'webp', gif: 'gif', avif: 'avif', mp4: 'mp4', webm: 'webm', pdf: 'pdf' }[t.split(';')[0]] || 'jpg'; };
   const nameOf = (c, u, ct) => { const base = (String(c.title || c.src || 'tastefinder').replace(/[\\/:*?"<>|#\n\r\t]+/g, ' ').replace(/\s+/g, '_').slice(0, 50) || 'tastefinder'); return `${base}_${hash(u).slice(0, 6)}.${extOf(u, ct)}`; };
   function build() {
-    el = document.createElement('div'); el.id = 'lb'; el.innerHTML = `<div class="lb-top"><span class="lb-n"></span><span class="lb-t"></span><a class="lb-open" target="_blank" rel="noopener noreferrer">원본 페이지 ↗</a><button class="lb-save">💾 저장</button><button class="ghost lb-x" title="닫기 (Esc)">✕</button></div>
+    el = document.createElement('div'); el.id = 'lb'; el.innerHTML = `<div class="lb-top"><span class="lb-n"></span><span class="lb-t"></span><a class="lb-open" target="_blank" rel="noopener noreferrer">↗ 원래 사이트 (새 창)</a><button class="lb-save">💾 저장</button><button class="ghost lb-x" title="닫기 (Esc)">✕</button></div>
       <div class="lb-body"><button class="ghost lb-prev" title="이전 (←)">‹</button><div class="lb-stage"></div><button class="ghost lb-next" title="다음 (→)">›</button></div><div class="lb-cap muted"></div>`;
     document.body.appendChild(el);
     el.querySelector('.lb-x').onclick = close; el.querySelector('.lb-prev').onclick = () => go(-1); el.querySelector('.lb-next').onclick = () => go(1); el.querySelector('.lb-save').onclick = save;

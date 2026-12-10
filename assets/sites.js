@@ -28,7 +28,7 @@ const SITES = {
   }
 };
 const safeUrl = (u, base) => { try { const x = new URL(String(u || '').trim(), base); return (x.protocol === 'https:' || x.protocol === 'http:') ? x.toString() : ''; } catch (e) { return ''; } };
-async function relayToken() { if (window.VAULT_READY) await window.VAULT_READY; const k = getKey('openrouter'); if (!k) throw new Error('🔐 중계(/fetch)를 쓰려면 금고를 열어 줘 (또는 OpenRouter 키를 넣어 줘)'); const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tfrelay:' + k)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
+async function relayToken() { if (window.VAULT_READY) await window.VAULT_READY; const k = (typeof VAULT !== 'undefined' && VAULT.keys && VAULT.keys.openrouter) || getKey('openrouter'); /* 중계 토큰은 금고의 OpenRouter 키 기준 */ if (!k) throw new Error('🔐 중계(/fetch)를 쓰려면 금고를 열어 줘 (또는 OpenRouter 키를 넣어 줘)'); const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('tfrelay:' + k)); return [...new Uint8Array(d)].map(b => b.toString(16).padStart(2, '0')).join(''); }
 
 // 가져오기: 직접(CORS 되면) → 안 되면 중계 /fetch (내가 추가한 호스트만)
 async function siteFetch(site, url, allHosts) {

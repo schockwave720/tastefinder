@@ -8,10 +8,13 @@
 <style>
 main{max-width:1200px}
 .step{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin-bottom:14px}
-.step h2{margin:0 0 10px;font-size:18px;color:var(--acc);display:flex;align-items:center;gap:10px}
-.step h2 .n{display:inline-flex;width:30px;height:30px;border-radius:50%;background:var(--acc);color:#1a1400;align-items:center;justify-content:center;font-size:16px}
-.addrow{display:flex;gap:8px}.addrow input{flex:1;font-size:16px;padding:12px}
-.addrow button{font-size:16px}
+.step h2{margin:0 0 10px;font-size:18px;color:var(--acc);display:flex;align-items:center;gap:10px;cursor:default}
+.step h2 .n{display:inline-flex;width:30px;height:30px;border-radius:50%;background:var(--acc);color:#1a1400;align-items:center;justify-content:center;font-size:16px;flex:0 0 auto}
+.step h2 .sum{color:var(--muted);font-size:13px;font-weight:400}
+.addrow{display:flex;gap:8px}.addrow input{flex:1;font-size:16px;padding:12px}.addrow button{font-size:16px}
+#keyRows{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:8px;margin-top:10px}
+.krow{display:flex;align-items:center;gap:6px;background:#0c0e12;border:1px solid var(--line);border-radius:10px;padding:6px 8px}
+.krow.on{border-color:var(--a)}.krow b{flex:0 0 108px;font-size:13px;font-weight:600}.krow input{flex:1;padding:6px 8px;font-size:13px}.krow .ok{font-size:13px;width:18px}
 #mySites{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;min-height:10px}
 .site{display:inline-flex;align-items:center;gap:6px;background:#0c0e12;border:1px solid var(--acc);border-radius:999px;padding:7px 8px 7px 14px;font-size:15px}
 .site.off{opacity:.45;border-color:var(--line)}.site input{accent-color:var(--acc);width:17px;height:17px}
@@ -21,51 +24,70 @@ main{max-width:1200px}
 .gorow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px}
 #go{font-size:20px;padding:14px 34px}
 #status{font-size:14px;color:var(--muted);white-space:pre-wrap;margin-top:8px}
+#detail{font-size:12px;color:var(--muted);white-space:pre-wrap;max-height:200px;overflow:auto}
+#aiSel{font-size:16px;padding:11px}
 .sec h3{margin:22px 0 8px;font-size:17px}.sec h3 small{color:var(--muted);font-weight:400;font-size:13px}
 .thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
 .tcell{position:relative;aspect-ratio:3/4;background:#000;border-radius:10px;overflow:hidden;cursor:zoom-in;border:1px solid var(--line)}
 .tcell img{width:100%;height:100%;object-fit:cover;display:block}
 .tcell .cap{position:absolute;left:0;right:0;bottom:0;padding:18px 8px 6px;background:linear-gradient(transparent,#000c);font-size:12px;color:#ddd;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:0;transition:opacity .15s}
 .tcell:hover .cap{opacity:1}
-.tcell .sv{position:absolute;right:6px;top:6px;background:#000b;color:#fff;border-radius:8px;padding:3px 8px;font-size:14px;opacity:0;transition:opacity .15s;border:0;font-weight:400}
-.tcell:hover .sv{opacity:1}
+.tcell .btns{position:absolute;right:6px;top:6px;display:flex;gap:4px;opacity:0;transition:opacity .15s}.tcell:hover .btns{opacity:1}
+.tcell .btns a,.tcell .btns button{background:#000b;color:#fff;border-radius:8px;padding:3px 8px;font-size:14px;border:0;font-weight:400;text-decoration:none;line-height:1.4}
 .tcell .vid{position:absolute;left:6px;top:6px;background:#000b;color:#fff;border-radius:6px;padding:1px 7px;font-size:12px}
 .tcell.txt{padding:12px;font-size:13px;color:#cfd5df;overflow:hidden;cursor:pointer}
-#vaultBar{font-size:13px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}#vaultBar input{width:120px;padding:6px 8px}#vaultBar button{padding:6px 12px}
-header a{color:var(--acc2);font-size:13px}
-@media (max-width:600px){.thumbs{grid-template-columns:repeat(3,1fr);gap:6px}.tcell .sv{opacity:1}}
+.vault{font-size:13px;color:var(--muted);margin-top:10px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#vaultBar{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap}#vaultBar input{width:120px;padding:6px 8px}#vaultBar button{padding:6px 12px}#vaultBar label{flex:0 0 auto;width:auto;max-width:180px;display:inline-flex;margin:0;padding:4px 10px;gap:4px}
+.lb-open{background:var(--acc2);color:#04121f !important;border-radius:10px;padding:7px 14px;font-weight:700;text-decoration:none}
+@media (max-width:600px){.thumbs{grid-template-columns:repeat(3,1fr);gap:6px}.tcell .btns{opacity:1}.krow b{flex-basis:80px}}
 </style>
 </head><body>
-<header><h1>⛏ 그림발굴</h1><div id="vaultBar"></div><a href="pro.html">고급 화면 →</a></header>
+<header><h1>⛏ 그림발굴</h1></header>
 <main>
 <section class="step">
-  <h2><span class="n">1</span>사이트 추가</h2>
+  <h2><span class="n">1</span>API 넣기 <span class="sum" id="keySum"></span></h2>
+  <p class="muted" style="margin:0 0 8px">키 목록 파일을 통째로 붙여넣거나 파일을 고르면 알아서 골라 넣어. 키는 <b>이 브라우저에만</b> 저장되고 어디에도 올라가지 않아.</p>
+  <textarea id="keyPaste" style="min-height:70px" placeholder="여기에 API 키 목록을 붙여넣기 (예: sk-or-v1-…, AIza…, sk-ant-…, xai-…)"></textarea>
+  <div class="gorow" style="margin-top:8px"><button id="keyParse">🔑 인식해서 저장</button><label class="chip" style="margin:0"><input type="file" id="keyFile" accept=".txt,.env,.json,text/plain" style="display:none">📄 파일 고르기</label><span id="keyMsg" class="muted"></span></div>
+  <div id="keyRows"></div>
+  <div class="vault">🔐 예전 금고 키 (아무 사이트를 직접 읽는 중계에 필요): <span id="vaultBar"></span></div>
+</section>
+
+<section class="step">
+  <h2><span class="n">2</span>인공지능 고르기</h2>
+  <div class="gorow" style="margin-top:0"><select id="aiSel" style="flex:1"></select><button class="ghost" id="aiRefresh">🔄 모델 다시 불러오기</button></div>
+  <p class="muted" id="aiInfo" style="margin:6px 0 0"></p>
+</section>
+
+<section class="step">
+  <h2><span class="n">3</span>사이트 정하기</h2>
   <div class="addrow"><input type="text" id="siteIn" placeholder="사이트 이름이나 주소  (예: civitai · 핀터레스트 · https://example.com)"><button id="addBtn">＋ 추가</button></div>
   <div id="mySites"></div>
   <div class="quick">자주 쓰는 곳 (누르면 추가): <span id="quick"></span></div>
 </section>
 
 <section class="step">
-  <h2><span class="n">2</span>무엇을 찾을까</h2>
+  <h2><span class="n">4</span>무엇을 찾을까</h2>
   <textarea id="ask" placeholder="예: 램프 빛 아래 유화풍 30대 여인 초상 · 호쿠사이 파도 패러디 · 사이버펑크 여전사"></textarea>
   <div class="gorow">
     <select id="kind" style="width:auto"><option value="image">그림·사진</option><option value="video">영상</option><option value="any">전부</option><option value="text">글</option></select>
     <button id="go">🔍 찾기</button>
   </div>
   <div id="status"></div>
+  <details style="margin-top:6px"><summary class="muted">자세한 기록</summary><div id="detail"></div></details>
 </section>
 
 <section id="out"></section>
+<p class="muted" style="text-align:center;margin-top:30px">썸네일을 누르면 화면 가득 크게 · 💾 저장 · ↗ 원래 사이트를 새 창으로</p>
 </main>
 <script src="assets/keys.enc.js"></script>
 <script src="assets/vault.js"></script>
 <script src="assets/spend.js"></script>
-<script src="assets/orders.js"></script>
 <script src="assets/or.js"></script>
 <script src="assets/models.js"></script>
 <script src="assets/director.js"></script>
 <script src="assets/base.js"></script>
 <script src="assets/sites.js"></script>
 <script src="assets/hunt.js"></script>
-<script src="assets/simple.js"></script>
+<script src="assets/ui.js"></script>
 </body></html>

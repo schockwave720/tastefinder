@@ -1,83 +1,23 @@
-# ⛏ 그림발굴하기 툴 (tastefinder)
+# ⛏ 그림발굴 (tastefinder)
 
-Civitai · X · Pinterest · Reddit · arca.live · YouTube에서 인기 그림과 글을 모으고, **내가 추가한 사이트**와 **로그인한 화면에서 수집한 것**까지 모아서 **썸네일로 바로 보여 줘**. 🤖 AI 검수를 켜면 AI가 **내 취향표 + 📝 내 주문**을 기준으로 score 8 / 7 / 6을 매겨 줘. 유튜브도사의 "천기누설 소재 탐색기"를 내 용도로 바꾼 거야.
+내 API 키와 AI로, 내가 고른 사이트에서 원하는 그림·영상·글을 찾아 썸네일로 보여 주는 개인용 웹 도구.
+주소: https://schockwave720.github.io/tastefinder/
 
-- 기간, 키워드, 소스를 골라 ▶ 발굴 시작을 누르면 소스마다 고르게 섞어서 후보 약 50개를 모아.
-- **기본은 AI 없이 썸네일만**이야. 소스 이름(또는 내 사이트의 ▶ 보기)을 누르거나 ▶ 발굴 시작을 누르면 그림·영상·글 썸네일이 링크와 함께 나와. 이때 AI 호출은 0번이야.
-- **🤖 AI 검수** 토글(메인 화면, 기본 꺼짐)을 켜면 그다음 실행부터 내 취향으로 검수해.
-  - 결과: **score 8** = 바로 저장감 · **score 7** = 괜찮음 · **score 6** = 그럭저럭 · 6 미만은 접힌 **기타**.
-  - 모델: OpenRouter `/api/v1/models`를 24시간 캐시해서 **저렴하고 최신인 괜찮은 모델**을 자동으로 골라(입력·출력 각각 ≤ $1/M 토큰, 썸네일을 보면 이미지 입력 가능한 것만, 그중 가장 최근 출시). 🔄 새로고침 버튼과 수동 고정 드롭다운이 있어.
-  - OpenRouter가 402(크레딧 없음)나 오류로 실패하면 금고의 다른 키로 넘어가: **Gemini → Grok → DeepSeek → 그 밖(Claude·Groq·Cerebras·Mercury·Meta)**. videomaker v4와 같은 방식이야.
-- **📝 내 주문**은 항상 지킬 지시야. 이 기기에 저장되고, 채점할 때마다 최우선으로 들어가.
-  - 기본값: 21세 이상만, 3D·유치한 그림체 금지, 검고 굵은 곱슬 음모, preset21, NAI 문법.
-- 💸 **세션 한도**(기본 $1)를 넘으면 유료 호출을 막아.
-- 🔞 **NSFW 모드는 기본 켜짐**이야(성인 21세 이상 허구 콘텐츠, 개인용). 🫥 성인 썸네일은 기본으로 흐리게 나오고 누르면 보여. 흐림은 옆 체크박스로 끌 수 있어.
+## 쓰는 순서
+1. **API 넣기** — 키 목록 파일을 통째로 붙여넣거나 파일을 고르면 OpenRouter·Gemini·Claude·OpenAI·Grok·DeepSeek·Kimi·Groq·Cerebras·Mercury·Civitai 키를 알아서 골라 넣어. 칸마다 직접 고쳐도 돼.
+   - 키는 **이 브라우저(localStorage)에만** 저장돼. 저장소에는 절대 안 올라가.
+   - 🔐 예전 금고(`assets/keys.enc.js`, 암호문)는 PIN으로 열 수 있고, 아무 사이트를 직접 읽는 중계(`/fetch`) 토큰에 쓰여.
+2. **인공지능 고르기** — 가진 키의 모델 중 하나(또는 자동). 이 AI가 지시사항을 사이트용 검색어로 바꾸고, 🔎 표시 AI(Gemini·Claude·OpenAI·Grok)는 그 사이트 안을 웹검색까지 해.
+3. **사이트 정하기** — 이름(civitai, 핀터레스트, danbooru…)이나 주소/링크. 여러 개 넣고 체크로 켜고 끔.
+4. **무엇을 찾을까** — 말로 쓰고 🔍 찾기.
+5. **썸네일** — 사이트별로 나옴.
+6. **크게 보기** — 썸네일을 누르면 화면 가득. ‹ › / 방향키 / 스와이프, 💾 저장(`s` 키), ↗ 원래 사이트를 새 창으로.
 
-## 🎯 한 줄 발굴 (지시사항 + 사이트 이름/링크)
-- 맨 위 패널에 **원하는 걸 말로** 적고, **사이트 이름만**(civitai, 핀터레스트, 위키미디어, danbooru…) 또는 **링크**를 넣고 🎯 찾아줘. 사이트를 비우면 Openverse·Commons·Internet Archive + AI 웹검색을 같이 뒤져.
-- 바로 연결(전용 API): Civitai · Reddit · YouTube · Pinterest · X · arca · Wikimedia Commons · Wikipedia · Openverse · Flickr · Internet Archive · The Met · 시카고 미술관 · Danbooru · yande.re · Konachan · DeviantArt. 검색 주소 틀: 디시 · 루리웹 · ArtStation · Behance · Unsplash · Pixabay · Pexels · Tumblr · 네이버 이미지 · Pixiv.
-- **그 밖의 아무 사이트**: 도메인/링크를 넣으면 ① 링크 페이지를 통째로 긁고(그림·영상·og:image·PDF 링크) ② `/search?q=` 같은 흔한 검색 주소를 차례로 시도하고 ③ 안 되면 RSS를 읽어. 중계 `/fetch`를 쓰니까 **금고를 열어야** 해.
-- **AI(금고가 열렸을 때)**: 지시사항을 그 사이트용 검색어(영어·한글·booru 태그)로 바꾸고, 이름만 준 낯선 사이트의 도메인과 검색 주소를 추정해. Gemini 키가 있으면 **Google 검색(site:도메인)** 으로 페이지를 찾아 대표 그림까지 뽑아 와. 🤖 AI 검수를 켜면 **지시사항을 최우선 기준**으로 score 8/7/6.
-- 결과 썸네일을 누르면 **크게 보기**(‹ › / 방향키 / 스와이프로 넘김, 유튜브는 바로 재생, 영상은 재생). **💾 저장**(또는 `s` 키)은 원본 → 썸네일 순으로 받아 파일로 저장하고, 그림 서버가 막으면 새 탭으로 열어 줘.
+## 사이트 연결 방식
+- 전용 API: Civitai · Reddit(Arctic Shift) · YouTube · Pinterest · X · arca · Wikimedia Commons · Wikipedia · Openverse · Flickr · Internet Archive · The Met · 시카고 미술관 · Danbooru · yande.re · Konachan · DeviantArt
+- 검색 주소: 디시 · 루리웹 · ArtStation · Behance · Unsplash · Pixabay · Pexels · Tumblr · 네이버 이미지 · Pixiv
+- 그 밖의 아무 사이트: 링크 페이지 긁기 → 흔한 검색 주소 → RSS → 🔎 AI 웹검색(site:도메인)
+- 로그인해야 보이는 곳은 `extension/` 수집기 확장프로그램(별도).
 
-## 소스
-| 소스 | 방식 | 중계 |
-|---|---|---|
-| Civitai 그림·모델 | 공개 API (CORS *) | 안 씀 |
-| Reddit 글·그림 | Arctic Shift 공개 아카이브 API (CORS *), 안 되면 중계 `/reddit` | 보통 안 씀 |
-| X 글·그림 (링크) | 설정 → X 링크 칸에 게시물 주소를 붙이면 FxTwitter 공개 API로 읽음 (CORS *) | 안 씀 |
-| X 검색 | X API 최근 검색. Worker 비밀값 `X_BEARER`가 있을 때만 됨 | **씀** (`/xsearch`) |
-| Pinterest 검색 | 키 없는 공개 검색 | **씀** (`/pin`) |
-| Pinterest 보드 RSS | `사용자/보드` 목록 | **씀** (`/pinrss`) |
-| arca.live 념글 | 페이지 읽기 (가끔 403·429) | **씀** (`/arca`) |
-| 🌐 내 사이트 | 직접 → 안 되면 중계 `/fetch` | 필요할 때만 (**/fetch**) |
-| 📥 수집함 | 확장프로그램/북마클릿 → 이 탭 (postMessage) | **안 씀** |
-| YouTube 검색·채널 RSS | 페이지 읽기 | **씀** (`/yt`, `/ytrss`) |
-
-- Reddit 직접 API와 X 공개 타임라인은 서버(클라우드)에서 부르면 403·429로 막혀서 위 방식으로 바꿨어.
-
-## 🌐 내 사이트 (직접 추가)
-- 🌐 내 사이트 패널에서 **이름 · 주소 · 종류**를 넣고 추가해. 이 기기(localStorage)에 저장되고, 사이트마다 **켜기/끄기**, **시험**, **삭제**가 있어.
-  - 검색 주소는 키워드 자리에 `{q}`를 넣어(예: `https://example.com/search?q={q}`). 피드는 주소 그대로 넣어.
-  - 종류: 페이지(HTML, 그림 링크를 긁어 옴) · RSS/Atom · JSON(booru·API·JSON Feed) · 자동 판별.
-  - 접속: 자동(직접 → 안 되면 중계) · 직접만 · 중계만. 🔞 성인 사이트로 표시하면 썸네일을 흐리게 해.
-  - 📤 내보내기/📥 가져오기는 JSON 파일이나 붙여넣기로 돼.
-- 결과는 다른 소스와 똑같이 썸네일을 보고(비전) **내 취향 + 📝 내 주문**으로 채점돼(🤖 AI 검수를 켰을 때만).
-- **중계 `/fetch`**는 열린 프록시가 아니야: ① 허용 출처(github.io·localhost)에서만, ② 금고를 연 상태에서 계산한 토큰(`sha256('tfrelay:'+OpenRouter 키)`)이 Worker 비밀값 `FETCH_TOKEN`과 같아야 하고, ③ **내가 추가한 사이트의 도메인**(`hosts=`)에 있는 https 공개 도메인만 돼. IP 주소·localhost·사설 주소는 막고, 리다이렉트도 매번 다시 검사해.
-- 로그인이 필요한 화면은 이 방식으로는 못 읽어(쿠키가 없어). 아래 확장프로그램을 써.
-
-## 📥 로그인한 화면 수집 — 그림발굴 수집기 (크롬 확장프로그램)
-이 페이지(정적 사이트)는 내 로그인 쿠키를 쓸 수 없어서, **이미 로그인된 탭**에서 확장프로그램이 화면에 보이는 것을 모아 이 도구 탭으로만 보내.
-- 모으는 것: 그림 주소, 영상(영상 주소 또는 포스터 + 글 링크), 글, 작성자, 링크. X·Pinterest·arca.live·Reddit(old·new)·Pixiv는 전용 규칙이 있고, 그 밖의 사이트(Civitai 등)는 일반 규칙으로 큰 그림·영상마다 카드를 찾아.
-- **설치 (크롬 / 엣지 / 브레이브)**
-  1. `downloads/collector.zip`을 내려받아 **새 폴더에 풀어**. 그 폴더 바로 안에 `manifest.json`이 있어야 해. (저장소의 `extension/` 폴더를 그대로 써도 돼.)
-  2. 주소창에 `chrome://extensions` → 오른쪽 위 **개발자 모드** 켜기.
-  3. **압축해제된 확장 프로그램을 로드합니다** → 푼 폴더 선택. (zip을 그 화면에 끌어다 놓아도 되는 크롬 버전이 있어.)
-  4. 퍼즐 아이콘에서 **그림발굴 수집기**를 📌 고정.
-  5. 로그인된 페이지에서 아이콘 → **지금 이 페이지 수집** 또는 **스크롤하며 수집**(무한 스크롤). 아이콘을 누르면 바로 한 번 수집돼.
-  6. 이 도구 탭을 열어 두면 📥 수집함에 바로 쌓이고, ▶ 발굴 시작이 다른 소스와 같이 채점해. “이 사이트 자동 수집”을 켜면 스크롤할 때마다 알아서 모아.
-- **프라이버시**: 쿠키·토큰은 읽지도 보내지도 않아. 중계에도 아무것도 안 보내. 수집한 항목은 확장프로그램 안(이 기기)의 수집함과 이 도구 탭으로만 가고, 비우기 버튼으로 지울 수 있어.
-  - 이 도구 탭과는 `window.postMessage`로만 통신해. 같은 창 + 같은 출처(`schockwave720.github.io` 또는 localhost)에서 온 메시지만 받아.
-  - 로그인해야 보이는 썸네일은 확장프로그램이 이 브라우저로 받아 작은 JPEG(384px)로 만들어 같이 보내. 그래서 채점할 때 그림을 볼 수 있어. (그림 서버가 핫링크를 막으면 그 페이지 주소를 Referer로 달아서 받아.)
-- **북마클릿(예비)**: 이 도구의 “북마클릿” 버튼을 북마크바로 끌어다 놓고, 수집할 페이지에서 누르면 이 도구가 새 탭으로 열리며 항목이 넘어와. 새 탭이 열 때 만든 난수와 `window.opener` 확인을 통과한 것만 받아. 사이트의 보안 설정(CSP)이 막으면 안 될 수 있어.
-- 다시 만들기: `extension/` 폴더를 zip으로 묶되 `manifest.json`이 zip 맨 위에 오게 해.
-
-## 🔐 키
-- `assets/keys.enc.js`에는 **암호문만** 있어. SOAP와 같은 방식이야(PBKDF2-SHA256 31만 회 + AES-GCM-256).
-- ⚙️ 설정 → PIN을 넣고 🔓를 누르면 열려. **☑ 이 기기에서 기억**(기본 켜짐)이면 풀린 키를 이 기기의 IndexedDB에 **추출 불가능한 AES-GCM 키**로 암호화해 저장해. 다음 방문부터는 PIN 없이 자동으로 열리고, 30분 자동 잠금도 없어(videomaker v4와 같음).
-- **🔒 잠그기 · 기억 지우기**를 누르면 기억된 키를 지우고 다시 잠가.
-- 기억된 채로 자동으로 열려도 중계 `/fetch` 토큰은 똑같이 계산돼.
-- 금고 대신 키를 직접 넣으면 그 키는 이 기기의 localStorage에만 저장돼.
-- ⚠️ 공개 저장소의 암호문은 누구나 내려받아 PIN을 대입해 볼 수 있어. 그래서 PIN은 길게 하고, 공급자 쪽에도 지출 한도를 걸어 둬.
-- 🔞 NSFW 모드는 기본 켜짐이야. 성인 썸네일은 흐리게 나오고, 눌러야 보여.
-
-## 중계 (relay/)
-- `relay/worker.js`는 Cloudflare Worker `tastefinder-relay`야. `https://tastefinder-relay.schockwave719.workers.dev`에 배포돼 있어.
-- 허용 출처는 `schockwave720.github.io`와 localhost뿐이고, 허용한 사이트만 읽어.
-- `/fetch`는 위 “내 사이트” 규칙대로만 읽어. 비밀값 `FETCH_TOKEN`이 없으면 꺼져 있어.
-- `/media`는 생성 결과 파일을 대신 받아 주는 곳이야. 허용된 출처에서 허용된 CDN을 부를 때만 써.
-- 비밀값: `X_BEARER`(선택, 넣으면 X 검색이 켜져), `FETCH_TOKEN`(`/fetch`용 — 아래 명령이 만들어 줘).
-- 다시 배포하려면 `FETCH_TOKEN=<sha256 16진수> node relay/mkdeploy.mjs > /tmp/deploy.js`로 Cloudflare API 코드를 만들어(토큰은 저장소에 안 남기고, 파일은 쓰고 바로 지워). 로컬에서 시험하려면 `node relay/dev_server.mjs`를 실행해(포트 8787).
-
-## 올릴 파일
-`index.html`, `taste.json`, `assets/`, `relay/`, `extension/`, `downloads/collector.zip`, `README.md`, `.gitignore`. `proof/`는 올리지 않아.
+## 파일
+`index.html` · `assets/ui.js`(화면) · `assets/hunt.js`(검색·크게 보기·저장) · `assets/sites.js`(가져오기·파서) · `assets/director.js`·`or.js`·`models.js`(AI 호출) · `assets/vault.js`·`keys.enc.js`(금고) · `relay/`(Cloudflare Worker 중계) · `extension/`(수집기)

@@ -7,6 +7,8 @@ const DIR = {
     groq: { label: 'Groq', key: 'groq', base: 'https://api.groq.com/openai/v1', pick: ids => ids.filter(i => /(gpt-oss-120b|qwen|llama-3\.3|kimi)/.test(i) && !/(guard|safeguard)/.test(i)) },
     cerebras: { label: 'Cerebras', key: 'cerebras', base: 'https://api.cerebras.ai/v1', pick: ids => ids },
     inception: { label: 'Mercury', key: 'inception', base: 'https://api.inceptionlabs.ai/v1', pick: ids => ids.filter(i => /^mercury-\d/.test(i)) },
+    openai: { label: 'OpenAI', key: 'openai', base: 'https://api.openai.com/v1', vision: true, pick: ids => ids.filter(i => /^gpt-\d/.test(i) && !/(audio|realtime|image|search|transcribe|tts|codex|nano|instruct|pro|chat-latest|oss)/.test(i)) },
+    moonshot: { label: 'Kimi', key: 'moonshot', base: 'https://api.moonshot.ai/v1', pick: ids => ids.filter(i => /kimi/.test(i) && !/vision/.test(i)) },
     meta: { label: 'Meta Muse', key: 'meta', base: 'https://api.meta.ai/v1', noJson: true, pick: ids => ids.filter(i => /^muse-(spark|ember)-[\d.]+$/.test(i)) }
   },
   lists: null, used: [],
