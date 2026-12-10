@@ -13,6 +13,13 @@ Civitai · X · Pinterest · Reddit · arca.live · YouTube에서 인기 그림�
 - 💸 **세션 한도**(기본 $1)를 넘으면 유료 호출을 막아.
 - 🔞 **NSFW 모드는 기본 켜짐**이야(성인 21세 이상 허구 콘텐츠, 개인용). 🫥 성인 썸네일은 기본으로 흐리게 나오고 누르면 보여. 흐림은 옆 체크박스로 끌 수 있어.
 
+## 🎯 한 줄 발굴 (지시사항 + 사이트 이름/링크)
+- 맨 위 패널에 **원하는 걸 말로** 적고, **사이트 이름만**(civitai, 핀터레스트, 위키미디어, danbooru…) 또는 **링크**를 넣고 🎯 찾아줘. 사이트를 비우면 Openverse·Commons·Internet Archive + AI 웹검색을 같이 뒤져.
+- 바로 연결(전용 API): Civitai · Reddit · YouTube · Pinterest · X · arca · Wikimedia Commons · Wikipedia · Openverse · Flickr · Internet Archive · The Met · 시카고 미술관 · Danbooru · yande.re · Konachan · DeviantArt. 검색 주소 틀: 디시 · 루리웹 · ArtStation · Behance · Unsplash · Pixabay · Pexels · Tumblr · 네이버 이미지 · Pixiv.
+- **그 밖의 아무 사이트**: 도메인/링크를 넣으면 ① 링크 페이지를 통째로 긁고(그림·영상·og:image·PDF 링크) ② `/search?q=` 같은 흔한 검색 주소를 차례로 시도하고 ③ 안 되면 RSS를 읽어. 중계 `/fetch`를 쓰니까 **금고를 열어야** 해.
+- **AI(금고가 열렸을 때)**: 지시사항을 그 사이트용 검색어(영어·한글·booru 태그)로 바꾸고, 이름만 준 낯선 사이트의 도메인과 검색 주소를 추정해. Gemini 키가 있으면 **Google 검색(site:도메인)** 으로 페이지를 찾아 대표 그림까지 뽑아 와. 🤖 AI 검수를 켜면 **지시사항을 최우선 기준**으로 score 8/7/6.
+- 결과 썸네일을 누르면 **크게 보기**(‹ › / 방향키 / 스와이프로 넘김, 유튜브는 바로 재생, 영상은 재생). **💾 저장**(또는 `s` 키)은 원본 → 썸네일 순으로 받아 파일로 저장하고, 그림 서버가 막으면 새 탭으로 열어 줘.
+
 ## 소스
 | 소스 | 방식 | 중계 |
 |---|---|---|

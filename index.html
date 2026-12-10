@@ -18,7 +18,7 @@
  .aitog{border:1px solid var(--acc)}
 </style>
 </head><body>
-<header><h1>⛏ 그림발굴하기 툴<small>Civitai·X·Pinterest·Reddit·arca·YouTube + 내 사이트 + 로그인 화면 수집 → 썸네일 보기 · 🤖 AI 검수(선택) score 8/7/6</small></h1>
+<header><h1>⛏ 그림발굴하기 툴<small>🎯 지시사항 + 아무 사이트 → 썸네일 · 크게 보기 · 저장 · Civitai·X·Pinterest·Reddit·arca·YouTube + 내 사이트 + 로그인 화면 수집 → 썸네일 보기 · 🤖 AI 검수(선택) score 8/7/6</small></h1>
 <button class="ghost" id="btnSettings">⚙️ 설정</button></header>
 <main>
 <section class="panel drawer" id="settings">
@@ -45,6 +45,20 @@
     <textarea id="taste" style="min-height:240px"></textarea>
     <div class="row" style="margin-top:8px"><button class="ghost" id="saveTaste">저장</button><button class="ghost" id="resetTaste">기본값으로</button></div>
   </details>
+</section>
+
+<section class="panel hunt">
+  <h2>🎯 한 줄 발굴 <span class="muted">(지시사항 + 사이트 이름이나 링크 → 썸네일 · 누르면 크게 · 💾 저장)</span></h2>
+  <label>지시사항 — 원하는 걸 말로 (한국어 OK)</label>
+  <textarea id="hAsk" style="min-height:64px" placeholder="예: 램프 빛 아래 유화풍 30대 여인 초상, 세로 구도 / 호쿠사이 파도 패러디 / 신경외과 수술 영상 강의"></textarea>
+  <div class="row" style="align-items:flex-end">
+    <div style="flex:3"><label>사이트 — 이름만 (civitai, 핀터레스트, 위키미디어…) 또는 링크 · 비우면 여러 곳</label><input type="text" id="hSite" list="hSiteList" placeholder="예: pinterest  ·  danbooru  ·  https://example.com/gallery"><datalist id="hSiteList"></datalist></div>
+    <div><label>종류</label><select id="hKind"><option value="any">전부</option><option value="image">그림·사진</option><option value="video">영상</option><option value="text">글</option><option value="doc">문서(PDF 등)</option></select></div>
+    <div style="flex:0 0 90px;min-width:90px"><label>개수</label><input type="number" id="hN" value="40" min="10" max="120"></div>
+    <button id="hGo" style="flex:0 0 auto">🎯 찾아줘</button>
+  </div>
+  <p class="muted" style="margin:8px 0 0">바로 연결되는 곳: <span id="hSites"></span>. 그 밖의 사이트는 도메인이나 링크를 넣으면 검색 페이지·링크 페이지를 긁고, 금고를 열면 AI가 사이트 이름을 알아듣고 Google 검색(site:)까지 뒤져. 🤖 AI 검수를 켜면 지시사항 기준으로 score를 매겨. 로그인해야 보이는 곳은 아래 📥 수집기로.</p>
+  <div id="hLog" class="log"></div>
 </section>
 
 <section class="panel">
@@ -157,5 +171,6 @@
 <script src="assets/models.js"></script>
 <script src="assets/director.js"></script>
 <script src="assets/sites.js"></script>
+<script src="assets/hunt.js"></script>
 <script src="assets/app.js"></script>
 </body></html>

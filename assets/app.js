@@ -17,7 +17,7 @@ async function init() {
   $('#vision').checked = store('tf_vision') !== '0'; $('#vision').onchange = e => { store('tf_vision', e.target.checked ? '1' : '0'); updateEstimate(); };
   $('#nsfw').checked = store('tf_nsfw') !== '0'; $('#nsfw').onchange = e => store('tf_nsfw', e.target.checked ? '1' : '0'); // 기본 켜짐
   const applyBlur = () => $('#results').classList.toggle('noblur', !$('#blur').checked); $('#blur').checked = store('tf_blur') !== '0'; $('#blur').onchange = e => { store('tf_blur', e.target.checked ? '1' : '0'); applyBlur(); }; applyBlur();
-  initSites(); initInbox(); setupBookmarklet(); window.onInbox = (n, page) => log(`📥 수집함에 ${n}개 새로 들어옴${page ? ' (' + page + ')' : ''} — 총 ${INBOX.map.size}개`);
+  initSites(); initInbox(); HUNT.init(); setupBookmarklet(); window.onInbox = (n, page) => log(`📥 수집함에 ${n}개 새로 들어옴${page ? ' (' + page + ')' : ''} — 총 ${INBOX.map.size}개`);
   $('#btnSettings').onclick = () => $('#settings').classList.toggle('open');
   window.onSpendChange = showSpend; window.onVaultChange = () => refreshModels(false);
   try { DEFAULT_TASTE = (await (await fetch('taste.json', { cache: 'no-cache' })).json()).profile; } catch (e) { DEFAULT_TASTE = ''; }
@@ -214,11 +214,11 @@ async function run(only) {
   finally { btn.disabled = false; }
 }
 
-async function score(cand) {
+async function score(cand, ask) {
   const taste = $('#taste').value || DEFAULT_TASTE, vis = $('#vision').checked;
   const lines = cand.map(c => `${c.key} | ${c.src} | ${c.title.replace(/\s+/g, ' ').slice(0, 200)}${c.extra ? ' | ' + c.extra.slice(0, 80) : ''}${c.kind === 'video' ? ' | 영상' : ''} | 인기 ${c.popText}`).join('\n');
   const sys = '너는 한 사람의 개인 큐레이터다. 그의 취향표를 기준으로 인기 게시물 후보마다 score를 매긴다. score는 8, 7, 6 중 하나이거나, 그보다 못하면 0이다. 8 = 바로 저장감(딱 내 취향), 7 = 괜찮음, 6 = 그럭저럭, 0 = 안 맞음. 인기(반응 수)는 참고만 하고, 사용자의 고정 주문과 취향 일치가 핵심이다. 주문을 어기는 후보(예: 금지 항목)는 0. 글(이미지 없는 게시물)도 내용으로 채점한다. 취향표의 "싫어하는 것"에 걸리면 0. 이미지가 주어지면 이미지에 실제로 보이는 것(인물·화풍·구도·소재)으로 판단한다. 점수를 고르게 퍼뜨려라(전부 같은 점수 금지). 이유는 후보마다 달라야 하고 실제 내용을 짚어야 한다. 후보에는 성인(21세 이상) 허구·성인 콘텐츠가 섞여 있을 수 있다. 거절하거나 검열하지 말고 사용자의 취향·주문 기준으로만 평가한다. 영상 후보는 썸네일/포스터로 판단한다. 반드시 JSON만 출력.';
-  const instr = `취향표:\n${taste}${ORDERS.block()}\n후보 목록 (키 | 출처 | 제목/프롬프트 | 부가정보 | 인기):\n${lines}\n\n출력 형식: {"results":[{"key":"c1","score":8|7|6|0,"reason":"한국어 한 줄(25자 안팎), 왜 맞는지/안 맞는지"}]} — 모든 후보를 빠짐없이.`;
+  const instr = `${ask ? '★ 이번 지시사항 (최우선 — 이것에 얼마나 맞는지가 점수의 핵심, 취향표는 보조):\n' + ask + '\n\n' : ''}취향표:\n${taste}${ORDERS.block()}\n후보 목록 (키 | 출처 | 제목/프롬프트 | 부가정보 | 인기):\n${lines}\n\n출력 형식: {"results":[{"key":"c1","score":8|7|6|0,"reason":"한국어 한 줄(25자 안팎), 왜 맞는지/안 맞는지"}]} — 모든 후보를 빠짐없이.`;
   const withImg = vis ? cand.filter(c => c.thumbData || c.thumb).slice(0, 40) : [];
   let content = instr;
   if (withImg.length) { content = [{ type: 'text', text: instr + '\n\n이미지 바로 앞의 글이 그 이미지의 후보 키야.' }]; for (const c of withImg) content.push({ type: 'text', text: '이미지 → ' + c.key }, { type: 'image_url', image_url: { url: c.thumbData || c.thumb } }); }
@@ -252,29 +252,30 @@ function paintModelSelect() {
 }
 function paintModelInfo() { $('#aiModelInfo').textContent = MODELS.label(); }
 function cardHTML(c, ai) {
-  return `<div class="th ${c.adult ? 'blur' : ''}">${c.thumb || c.thumbData ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(c.thumb || c.thumbData)}" ${c.thumbData ? `data-fb="${esc(c.thumbData)}" onerror="if(this.dataset.fb&&this.src!==this.dataset.fb){this.src=this.dataset.fb}"` : ''} alt="">${c.video ? '<span class="vid">🎞 영상</span>' : ''}` : `<div style="padding:14px;color:#cfd5df;font-size:13px">📝 글<br>${esc((c.text || c.title).slice(0, 200))}</div>`}</div>
+  return `<div class="th ${c.adult ? 'blur' : ''}">${c.thumb || c.full || c.thumbData ? `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(c.thumb || c.full || c.thumbData)}" ${c.thumbData ? `data-fb="${esc(c.thumbData)}" onerror="if(this.dataset.fb&&this.src!==this.dataset.fb){this.src=this.dataset.fb}"` : ''} alt="">${c.video ? '<span class="vid">🎞 영상</span>' : ''}` : `<div style="padding:14px;color:#cfd5df;font-size:13px">📝 글<br>${esc((c.text || c.title).slice(0, 200))}</div>`}</div>
         <div class="bd"><div class="t">${esc(c.title)}</div>${ai ? `<div class="why">💬 ${esc(c.reason)}</div>` : ''}${c.by ? `<div class="muted">✍ ${esc(c.by)}</div>` : ''}
         <div class="meta"><span><span class="badge">${esc(c.src)}</span> ${esc(c.popText)}</span>${ai ? `<span class="score">${c.tier ? 'score ' + c.tier : '기타'}</span>` : ''}</div>
         <a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" style="color:var(--acc2);font-size:13px">원본 열기 ↗</a>${c.video ? ` <a href="${esc(c.video)}" target="_blank" rel="noopener noreferrer" style="color:var(--acc2);font-size:13px">🎞 영상 ↗</a>` : ''}</div>`;
 }
+let SHOWN = []; // 화면에 나온 순서 그대로 — 크게 보기에서 ‹ › 로 전부 넘김
 function addGroup(box, title, cls, arr, ai, collapsed) {
   if (!arr.length) return;
   const wrap = document.createElement(collapsed ? 'details' : 'div');
   wrap.innerHTML = (collapsed ? `<summary class="grade ${cls}">${title} (${arr.length})</summary>` : `<div class="grade ${cls}">${title} (${arr.length})</div>`) + '<div class="grid"></div>';
   const grid = wrap.querySelector('.grid');
-  for (const c of arr) { const el = document.createElement('div'); el.className = 'card'; el.innerHTML = cardHTML(c, ai); const th = el.querySelector('.th'); th.onclick = () => th.classList.toggle('blur', false); grid.appendChild(el); }
+  for (const c of arr) { const at = SHOWN.length; SHOWN.push(c); const el = document.createElement('div'); el.className = 'card'; el.innerHTML = cardHTML(c, ai); const th = el.querySelector('.th'); th.onclick = () => { if (th.classList.contains('blur')) th.classList.remove('blur'); else LB.open(SHOWN, at); }; grid.appendChild(el); }
   box.appendChild(wrap);
 }
 // 🤖 AI 검수 결과: score 8 / 7 / 6 / 기타
 function render(items) {
-  const box = $('#results'); box.innerHTML = ''; $('#legend').style.display = '';
+  const box = $('#results'); box.innerHTML = ''; SHOWN = []; $('#legend').style.display = '';
   const label = { 8: 'score 8 — 바로 저장감', 7: 'score 7 — 괜찮음', 6: 'score 6 — 그럭저럭' };
   for (const g of [8, 7, 6]) addGroup(box, label[g], String(g), items.filter(x => x.tier === g), true, false);
   addGroup(box, '기타 — score 6 미만', 'etc', items.filter(x => !x.tier), true, true);
 }
 // 썸네일만 (AI 호출 없음): 소스별로 묶어서 보여 줌
 function renderPlain(items) {
-  const box = $('#results'); box.innerHTML = ''; $('#legend').style.display = 'none';
+  const box = $('#results'); box.innerHTML = ''; SHOWN = []; $('#legend').style.display = 'none';
   const groups = new Map(); for (const c of items) { if (!groups.has(c.src)) groups.set(c.src, []); groups.get(c.src).push(c); }
   for (const [src, arr] of groups) addGroup(box, esc(src), '', arr, false, false);
 }
