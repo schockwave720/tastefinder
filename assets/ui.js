@@ -73,16 +73,17 @@ function paintAIInfo() {
 const SS = { KEY: 'tf_simple_sites', list() { try { const a = JSON.parse(store(this.KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }, save(a) { store(this.KEY, JSON.stringify(a)); } };
 const QUICK = ['civitai', 'pinterest', 'reddit', 'youtube', 'x', 'danbooru', 'deviantart', 'wikimedia', 'openverse', 'artstation', 'pixabay', 'arca'];
 const say = (t, cls) => { const s = byId('status'); s.className = cls || ''; s.textContent = t; };
-function kindLabel(name) { const r = HUNT.resolveSite(name); return r.run ? '바로 연결' : r.tpl ? '검색 페이지' : r.link || r.host ? '페이지 긁기' : 'AI가 찾아봄'; }
+function kindLabel(name) { const r = HUNT.resolveSite(name), al = !r.link && r.k && !r.k.includes(name.toLowerCase()) ? '→ ' + r.k[0] + ' · ' : ''; return al + (r.run ? '바로 연결' : r.tpl ? '검색 페이지' : r.link || r.host ? '페이지 긁기' : 'AI가 알아봄'); }
 function addSite(raw) {
-  const name = String(raw || '').trim(); if (!name) return;
+  const parts = String(raw || '').split(/[,，、]|\s+(?:그리고|랑|하고|and)\s+/).map(x => x.trim()).filter(Boolean); if (parts.length > 1) return parts.forEach(addSite);
+  const name = (parts[0] || '').replace(/(에서|에|사이트)$/,'').trim(); if (!name) return;
   const a = SS.list(); if (a.some(s => s.name.toLowerCase() === name.toLowerCase())) { say(`"${name}"은(는) 이미 있어`); return; }
   a.push({ name, on: true }); SS.save(a); paintSites(); say(`✓ ${name} 추가 (${kindLabel(name)})`);
 }
 function paintSites() {
   const box = byId('mySites'), a = SS.list();
   box.innerHTML = a.length ? a.map((s, i) => `<span class="site ${s.on ? '' : 'off'}" data-i="${i}"><input type="checkbox" ${s.on ? 'checked' : ''} title="이번 검색에 포함"> ${esc(s.name)} <small>${esc(kindLabel(s.name))}</small><button class="x" title="삭제">✕</button></span>`).join('')
-    : '<span class="muted">아직 없어. 위에 사이트 이름이나 주소를 넣고 ＋ 추가 (아래 버튼을 눌러도 돼)</span>';
+    : '<span class="muted">아직 없어. 대충 써서 ＋ 추가하거나 아래 버튼을 눌러. 하나도 안 고르면 AI가 지시에 맞는 곳을 골라 줘.</span>';
   box.querySelectorAll('.site').forEach(el => { const i = +el.dataset.i;
     el.querySelector('input').onchange = e => { const a = SS.list(); a[i].on = e.target.checked; SS.save(a); paintSites(); };
     el.querySelector('.x').onclick = () => { const a = SS.list(); a.splice(i, 1); SS.save(a); paintSites(); }; });
@@ -96,16 +97,16 @@ function cell(c) {
   const d = document.createElement('div'), src = c.thumb || c.full || c.thumbData, link = c.url && c.url !== '#' ? `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" title="원래 사이트 새 창">↗</a>` : '';
   if (src) {
     d.className = 'tcell';
-    d.innerHTML = `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="">${c.video || c.embed ? '<span class="vid">▶ 영상</span>' : ''}<div class="cap">${esc(c.title)}</div><div class="btns"><button class="sv" title="저장">💾</button>${link}</div>`;
+    d.innerHTML = `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="">${c.video || c.embed ? '<span class="vid">▶ 영상</span>' : ''}${c.score != null ? `<span class="score" title="${esc(c.reason || '')}">★ ${c.score}</span>` : ''}<div class="cap">${esc(c.title)}</div><div class="btns"><button class="sv" title="저장">💾</button>${link}</div>`;
     const im = d.querySelector('img'); im.onerror = () => { if (c.full && im.src !== c.full) im.src = c.full; else d.style.display = 'none'; };
   } else { d.className = 'tcell txt'; d.innerHTML = `📝 ${esc(c.title)}<br><span class="muted">${esc((c.text || '').slice(0, 160))}</span><div class="btns" style="opacity:1">${link}</div>`; }
   d._c = c; d.onclick = e => { if (e.target.closest('a')) return; const all = [...document.querySelectorAll('#out .tcell')].filter(x => x._c && x.style.display !== 'none'); LB.open(all.map(x => x._c), Math.max(0, all.indexOf(d))); if (e.target.classList.contains('sv')) setTimeout(() => document.querySelector('#lb .lb-save').click(), 50); };
   return d;
 }
 async function go() {
-  const ask = byId('ask').value.trim(), kind = byId('kind').value, sites = SS.list().filter(s => s.on);
-  if (!sites.length) return say('③ 에서 사이트를 하나 이상 추가(체크)해 줘', 'err');
+  const ask = byId('ask').value.trim(), kind = byId('kind').value; let sites = SS.list().filter(s => s.on);
   if (!ask) return say('④ 에 무엇을 찾을지 적어 줘', 'err');
+  if (!sites.length) { say('🤖 사이트를 안 골라서 AI가 어울리는 곳을 고르는 중…'); sites = (await HUNT.pickSites(ask, kind)).map(name => ({ name, on: true })); say('🤖 AI가 고른 사이트: ' + sites.map(s => s.name).join(', ')); }
   store('tf_simple_ask', ask); store('tf_simple_kind', kind);
   const btn = byId('go'); btn.disabled = true; const out = byId('out'); out.innerHTML = ''; byId('detail').textContent = '';
   const lines = {}, upd = () => say(Object.values(lines).join('\n'));
@@ -115,7 +116,8 @@ async function go() {
   const worker = async () => { while (i < sites.length) { const k = i++, s = sites[k], sec = secs[k];
     lines[k] = `⏳ ${s.name}…`; upd();
     try {
-      const items = await HUNT.find({ siteIn: s.name, ask, kind, N: 40, nsfw: true, log: m => dlog(m) });
+      let items = await HUNT.find({ siteIn: s.name, ask, kind, N: 40, nsfw: true, log: m => dlog(m) });
+      if (items.length > 1 && PREFS.mode() === 'rank' && HUNT.aiReady()) { lines[k] = `🤖 ${s.name}: ${items.length}개를 내 취향 순으로 고르는 중…`; upd(); items = await HUNT.rerank(items, ask); }
       const grid = sec.querySelector('.thumbs'); items.forEach(c => grid.appendChild(cell(c))); total += items.length;
       sec.querySelector('small').textContent = items.length ? `${items.length}개` : '못 찾았어 (자세한 기록 참고)';
       lines[k] = items.length ? `✓ ${s.name}: ${items.length}개` : `✗ ${s.name}: 0개`;
@@ -137,5 +139,11 @@ async function go() {
   byId('ask').value = store('tf_simple_ask') || ''; byId('kind').value = store('tf_simple_kind') || 'image';
   byId('ask').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go(); } };
   byId('go').onclick = go;
+  const prefPaint = () => { const m = PREFS.mode(); byId('prefSum').textContent = m === 'off' ? '· 꺼짐' : m === 'query' ? '· 검색어에 반영' : '· 검색어 + 취향 순 정렬'; };
+  byId('prefTaste').value = PREFS.taste(); byId('prefOrders').value = PREFS.orders(); byId('prefMode').value = PREFS.mode(); prefPaint();
+  byId('prefTaste').oninput = e => PREFS.set('taste', e.target.value); byId('prefOrders').oninput = e => PREFS.set('orders', e.target.value);
+  byId('prefMode').onchange = e => { PREFS.set('mode', e.target.value); prefPaint(); };
+  byId('prefResetTaste').onclick = () => { PREFS.reset('taste'); byId('prefTaste').value = PREFS.taste(); };
+  byId('prefResetOrders').onclick = () => { PREFS.reset('orders'); byId('prefOrders').value = PREFS.orders(); };
   window.onVaultChange = () => loadAI(true);
 });

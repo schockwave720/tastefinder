@@ -82,8 +82,30 @@ const HUNT = (() => {
   A.x = async (q, p) => {
     const id = xIdOf(p.link); if (id) { const j = await getJSON('https://api.fxtwitter.com/i/status/' + id); const t = j.tweet || {}; const m = t.media || {};
       return [...(m.photos || []).map(ph => mk({ src: 'X', url: t.url, thumb: ph.url, full: ph.url + (/\?/.test(ph.url) ? '' : '?name=orig'), title: t.text, by: t.author && t.author.screen_name })), ...(m.videos || []).map(v => mk({ src: 'X', url: t.url, thumb: v.thumbnail_url, video: v.url, title: t.text, by: t.author && t.author.screen_name }))]; }
-    return (await relayJSON('/xsearch?q=' + enc(q))).filter(t => p.nsfw || !t.nsfw).map(t => mk({ src: 'X 검색', url: t.url, thumb: t.thumb, full: t.thumb, title: t.text, by: t.by, pop: t.likes, popText: '❤ ' + t.likes, adult: t.nsfw }));
+    try { return (await relayJSON('/xsearch?q=' + enc(q))).filter(t => p.nsfw || !t.nsfw).map(t => mk({ src: 'X 검색', url: t.url, thumb: t.thumb, full: t.thumb, title: t.text, by: t.by, pop: t.likes, popText: '❤ ' + t.likes, adult: t.nsfw })); }
+    catch (e) { hlog('  X 공식 검색 키가 없어서 → AI로 X 게시물을 찾아볼게'); return xViaAI(q, p); }
   };
+  // X 공식 API 키 없이: Grok의 X 검색(x_search) → 안 되면 다른 🔎 AI의 웹검색(site:x.com)으로 게시물 주소를 받고, FxTwitter 공개 API로 그림·영상을 읽는다.
+  async function xViaAI(q, p) {
+    const prompt = `X(트위터)에서 다음에 맞는 그림·영상이 있는 게시물을 최대 20개 찾아라: ${p.ask || q} (검색어 힌트: ${q}). 출력은 한 줄에 하나씩 https://x.com/아이디/status/숫자 형태의 실제 게시물 주소만. 지어내지 마라.`;
+    let raw = '', who = '';
+    if (getKey('xai')) { try { const L = DIR.lists || {}; const model = (L.xai || [])[0] || 'grok-4';
+        const r = await fetch('https://api.x.ai/v1/responses', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + getKey('xai') }, body: JSON.stringify({ model, input: [{ role: 'user', content: prompt }], tools: [{ type: 'x_search' }] }) });
+        const j = await r.json(); if (!r.ok) throw new Error('Grok ' + r.status + ' ' + JSON.stringify(j.error || '').slice(0, 100)); raw = JSON.stringify(j); who = 'Grok X검색'; }
+      catch (e) { hlog('  ' + e.message, 'err'); } }
+    if (!xIds(raw).length) { const s = searcher(); if (s) { try { raw += JSON.stringify(await aiWebCall(s.p, s.model, prompt, 'x.com')); who = who || s.p + ' 웹검색'; } catch (e) { hlog('  ' + e.message, 'err'); } } }
+    const ids = xIds(raw).slice(0, 20);
+    if (!ids.length) throw new Error(getKey('xai') || searcher() ? 'AI도 X 게시물을 못 찾았어. 찾는 말을 바꿔 보거나, 로그인한 X 화면에서 📥 수집기 확장프로그램을 써 줘' : 'X는 공식 검색 키가 없어서 바로는 못 찾아. ① 에 Grok(xAI)이나 Gemini·Claude 키를 넣으면 AI가 대신 찾아 줘');
+    hlog(`  ${who}: 게시물 ${ids.length}개 → 그림 읽는 중`);
+    const out = [];
+    await Promise.all(ids.map(async id => { try { const j = await getJSON('https://api.fxtwitter.com/i/status/' + id); const t = j.tweet; if (!t) return; const m = t.media || {}, by = t.author && t.author.screen_name;
+      for (const ph of m.photos || []) out.push(mk({ src: 'X', url: t.url, thumb: ph.url, full: ph.url + (/\?/.test(ph.url) ? '' : '?name=orig'), title: t.text, by, pop: t.likes, popText: '❤ ' + (t.likes || 0), adult: !!t.possibly_sensitive }));
+      for (const v of m.videos || []) out.push(mk({ src: 'X', url: t.url, thumb: v.thumbnail_url, video: v.url, title: t.text, by, pop: t.likes, popText: '❤ ' + (t.likes || 0), adult: !!t.possibly_sensitive }));
+      if (!(m.photos || []).length && !(m.videos || []).length) out.push(mk({ src: 'X', url: t.url, title: t.text, by, kind: 'text' }));
+    } catch (e) { } }));
+    return out;
+  }
+  const xIds = raw => [...new Set((String(raw).match(/(?:x|twitter)\.com\/[\w]+\/status(?:es)?\/(\d{6,})/g) || []).map(u => u.match(/(\d{6,})$/)[1]))];
   A.arca = async (q, p) => { const board = (p.link.match(/arca\.live\/b\/([\w]+)/) || [])[1] || store('tf_arca') || 'aiart';
     return (await relayJSON(`/arca?board=${enc(board)}&mode=best&p=1&keyword=${enc(q)}`)).map(x => mk({ src: 'arca.live', url: x.url, thumb: x.thumb, title: x.title, pop: x.rate, popText: '추천 ' + x.rate, adult: true })); };
   const booru = (name, host, path, map) => async (q, p) => { // booru 계열: 태그 검색 (직접 → 안 되면 중계)
@@ -102,43 +124,55 @@ const HUNT = (() => {
 
   // 이름표: 사람이 부르는 이름(한·영) → 전용 소스 또는 검색 주소 틀
   const DIRY = [
-    { k: ['civitai', '시비타이', '씨비타이', 'civit'], host: 'civitai.com', run: A.civitai },
-    { k: ['reddit', '레딧'], host: 'reddit.com', run: A.reddit },
-    { k: ['youtube', '유튜브', 'yt', 'youtu.be'], host: 'youtube.com', run: A.youtube },
-    { k: ['pinterest', '핀터레스트', '핀터', 'pin.it'], host: 'pinterest.com', run: A.pinterest },
-    { k: ['x', 'twitter', '트위터', '엑스'], host: 'x.com', run: A.x },
-    { k: ['arca', 'arca.live', '아카라이브', '아카'], host: 'arca.live', run: A.arca },
-    { k: ['wikimedia', 'commons', '위키미디어', '커먼즈', '위키커먼스'], host: 'commons.wikimedia.org', run: A.commons },
+    { k: ['civitai', '시비타이', '씨비타이', 'civit', '시빗', '씨빗', '시비', '씨비', '시비타', 'civi'], host: 'civitai.com', run: A.civitai },
+    { k: ['reddit', '레딧', '래딧', '레디트', 'redit'], host: 'reddit.com', run: A.reddit },
+    { k: ['youtube', '유튜브', 'yt', 'youtu.be', '유튭', '유투브', '유투부', '유트브', 'utube', '튜브'], host: 'youtube.com', run: A.youtube },
+    { k: ['pinterest', '핀터레스트', '핀터', 'pin.it', '핀', '핀터래스트', '핀트레스트', 'pinter'], host: 'pinterest.com', run: A.pinterest },
+    { k: ['x', 'twitter', '트위터', '엑스', '트윗', '트윗터', 'tw'], host: 'x.com', run: A.x },
+    { k: ['arca', 'arca.live', '아카라이브', '아카', '아카라', '아라'], host: 'arca.live', run: A.arca },
+    { k: ['wikimedia', 'commons', '위키미디어', '커먼즈', '위키커먼스', '위키미디아', '위키이미지'], host: 'commons.wikimedia.org', run: A.commons },
     { k: ['wikipedia', '위키피디아', '위키백과', '위키'], host: 'wikipedia.org', run: A.wikipedia },
-    { k: ['openverse', '오픈버스', 'cc', '저작권free', '무료이미지'], host: 'openverse.org', run: A.openverse },
+    { k: ['openverse', '오픈버스', 'cc', '저작권free', '무료이미지', '오픈벌스', '무료그림'], host: 'openverse.org', run: A.openverse },
     { k: ['flickr', '플리커'], host: 'flickr.com', run: A.flickr },
-    { k: ['archive', 'archive.org', 'internetarchive', '인터넷아카이브', '아카이브'], host: 'archive.org', run: A.archive },
-    { k: ['met', 'metmuseum', '메트', '메트로폴리탄', '메트로폴리탄미술관'], host: 'metmuseum.org', run: A.met },
+    { k: ['archive', 'archive.org', 'internetarchive', '인터넷아카이브', '아카이브', '아카이브org'], host: 'archive.org', run: A.archive },
+    { k: ['met', 'metmuseum', '메트', '메트로폴리탄', '메트로폴리탄미술관', '뉴욕미술관', '메트미술관'], host: 'metmuseum.org', run: A.met },
     { k: ['artic', 'artinstitute', '시카고미술관', 'aic'], host: 'artic.edu', run: A.artic },
-    { k: ['danbooru', '단부루'], host: 'danbooru.donmai.us', run: A.danbooru },
+    { k: ['danbooru', '단부루', '단보루', '댄부루', 'booru', '부루'], host: 'danbooru.donmai.us', run: A.danbooru },
     { k: ['yandere', 'yande.re', '얀데레'], host: 'yande.re', run: A.yandere },
     { k: ['konachan', '코나짱', '코나찬'], host: 'konachan.com', run: A.konachan },
-    { k: ['deviantart', '디비아트', '데비안아트', 'da'], host: 'deviantart.com', run: A.deviantart },
+    { k: ['deviantart', '디비아트', '데비안아트', 'da', '디비안트', '데비안트', '디비안아트', 'deviant'], host: 'deviantart.com', run: A.deviantart },
     // API 없는 곳: 검색 주소 틀 (중계 /fetch로 읽음)
-    { k: ['dcinside', '디시', '디시인사이드', 'dc'], host: 'dcinside.com', tpl: 'https://search.dcinside.com/combine/q/{q}' },
-    { k: ['ruliweb', '루리웹'], host: 'ruliweb.com', tpl: 'https://bbs.ruliweb.com/search?q={q}' },
-    { k: ['artstation', '아트스테이션'], host: 'artstation.com', tpl: 'https://www.artstation.com/search?sort_by=relevance&query={q}' },
+    { k: ['dcinside', '디시', '디시인사이드', 'dc', '디씨', '디씨인사이드'], host: 'dcinside.com', tpl: 'https://search.dcinside.com/combine/q/{q}' },
+    { k: ['ruliweb', '루리웹', '루리'], host: 'ruliweb.com', tpl: 'https://bbs.ruliweb.com/search?q={q}' },
+    { k: ['artstation', '아트스테이션', '아트스테', '아스', '아트스테이숀'], host: 'artstation.com', tpl: 'https://www.artstation.com/search?sort_by=relevance&query={q}' },
     { k: ['behance', '비핸스'], host: 'behance.net', tpl: 'https://www.behance.net/search/projects?search={q}' },
-    { k: ['unsplash', '언스플래시'], host: 'unsplash.com', tpl: 'https://unsplash.com/s/photos/{q}' },
-    { k: ['pixabay', '픽사베이'], host: 'pixabay.com', tpl: 'https://pixabay.com/images/search/{q}/' },
-    { k: ['pexels', '펙셀스'], host: 'pexels.com', tpl: 'https://www.pexels.com/search/{q}/' },
+    { k: ['unsplash', '언스플래시', '언스플'], host: 'unsplash.com', tpl: 'https://unsplash.com/s/photos/{q}' },
+    { k: ['pixabay', '픽사베이', '픽사'], host: 'pixabay.com', tpl: 'https://pixabay.com/images/search/{q}/' },
+    { k: ['pexels', '펙셀스', '펙셀', '픽셀스'], host: 'pexels.com', tpl: 'https://www.pexels.com/search/{q}/' },
     { k: ['tumblr', '텀블러'], host: 'tumblr.com', tpl: 'https://www.tumblr.com/search/{q}' },
     { k: ['naver', '네이버', '네이버블로그'], host: 'naver.com', tpl: 'https://search.naver.com/search.naver?where=image&query={q}' },
-    { k: ['pixiv', '픽시브'], host: 'pixiv.net', tpl: 'https://www.pixiv.net/ajax/search/artworks/{q}?word={q}&order=popular_d&mode=all&p=1', note: '픽시브 그림 서버는 다른 곳에서 부르는 걸 막아서 썸네일이 깨질 수 있어 → 로그인한 탭에서 📥 수집기를 쓰는 게 확실해' }
+    { k: ['pixiv', '픽시브', '픽시', '픽브'], host: 'pixiv.net', tpl: 'https://www.pixiv.net/ajax/search/artworks/{q}?word={q}&order=popular_d&mode=all&p=1', note: '픽시브 그림 서버는 다른 곳에서 부르는 걸 막아서 썸네일이 깨질 수 있어 → 로그인한 탭에서 📥 수집기를 쓰는 게 확실해' }
   ];
   const HUNT_X = A.x;
   const norm = s => String(s || '').toLowerCase().replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/[\s_\-]/g, '').replace(/\/.*$/, '');
   const MULTI = [A.openverse, A.commons, A.archive];
+  // 대충 쓴 이름: 사이트 꼬리(.com·사이트·닷컴) 떼고, 앞부분 일치 → 편집 거리(오타 1~2자)로 가장 가까운 것
+  const lev = (a, b) => { const m = a.length, n = b.length, d = Array.from({ length: m + 1 }, (_, i) => [i, ...Array(n).fill(0)]); for (let j = 1; j <= n; j++) d[0][j] = j;
+    for (let i = 1; i <= m; i++) for (let j = 1; j <= n; j++) d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); return d[m][n]; };
+  function fuzzy(n0) {
+    const n = String(n0 || '').replace(/(닷컴|사이트|에서|\.(com|net|org|co|kr|io|live)(\.kr)?)$/g, ''); if (n.length < 2) return null;
+    let best = null, bs = 99;
+    for (const d of DIRY) for (const k0 of d.k) { const k = k0.replace(/[\s.\-_]/g, '').toLowerCase(); if (k.length < 2) continue;
+      let sc = k === n ? 0 : (k.startsWith(n) && n.length >= 2) || (n.startsWith(k) && k.length >= 4) ? 0.5 : lev(n, k);
+      const lim = Math.max(n.length, k.length) >= 7 ? 2 : Math.max(n.length, k.length) >= 4 ? 1 : 0;
+      if (sc <= Math.max(lim, 0.5) && sc < bs) { bs = sc; best = d; } }
+    return best;
+  }
   function resolveSite(input) {
     const raw = String(input || '').trim(); if (!raw) return { multi: true, label: '여러 곳 (Openverse · Commons · Archive)' };
     const link = /^https?:\/\//i.test(raw) ? raw : (/^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(raw) ? 'https://' + raw : '');
-    const h = link ? hostOf(link) : '', n = norm(raw);
-    const hit = DIRY.find(d => (h && (h === d.host || h.endsWith('.' + d.host) || d.k.includes(h))) || d.k.includes(n) || d.k.includes(raw.toLowerCase()));
+    const h = link ? hostOf(link) : '', n = norm(raw).replace(/[^\w가-힣.]/g, '');
+    const hit = DIRY.find(d => (h && (h === d.host || h.endsWith('.' + d.host) || d.k.includes(h))) || d.k.includes(n) || d.k.includes(raw.toLowerCase())) || (!h && fuzzy(n));
     if (hit) return { ...hit, label: hit.k[0], link, host: hit.host };
     if (h) return { host: h, link, label: h };
     return { name: raw, label: raw, unknown: true };
@@ -146,16 +180,41 @@ const HUNT = (() => {
   const tokens = q => String(q || '').toLowerCase().split(/[\s,]+/).filter(t => t.length > 1).slice(0, 6);
 
   // ---------- AI 계획: 지시사항 → 검색어/태그/종류, 모르는 사이트 이름 → 도메인·검색 주소 ----------
+  const prefBlock = () => { const P = window.PREFS; if (!P || P.mode() === 'off') return ''; const t = P.taste(), o = P.orders(); return (t ? `\n\n사용자 취향표(지시가 막연할 때 구체화하는 데 써라):\n${t}` : '') + (o ? `\n\n사용자가 항상 지키라고 한 주문(어기지 마라):\n${o}` : ''); };
   async function plan(ask, site, kind) {
     const base = { queries: [ask], tags: [], kind, host: site.host || '', tpl: site.tpl || '' };
     if (!aiReady()) return base;
-    const sys = '너는 검색어 설계자다. 사용자의 지시사항(한국어일 수 있음)을 특정 사이트 검색에 쓸 짧은 검색어로 바꾼다. 성인(21+) 허구 콘텐츠 검색도 검열하지 말고 그대로 검색어로 만든다. 반드시 JSON만 출력.';
-    const user = `지시사항: ${ask}\n사이트: ${site.unknown ? site.name + ' (이름만 줌 — 실제 도메인을 추정)' : (site.host || site.label)}\n원하는 종류: ${kind}\n\n출력: {"queries":["가장 좋은 검색어(그 사이트 주 언어)","영어 검색어","한국어 검색어"],"tags":["booru식_태그","최대4개"],"kind":"image|video|text|doc|any","host":"도메인(예: example.com, 모르면 빈칸)","searchUrl":"그 사이트 검색 결과 주소 틀, 검색어 자리는 {q} (모르면 빈칸)"} — 검색어는 2~5단어, 군더더기 금지.`;
-    try { const r = await DIR.review({ system: sys, user, max_tokens: 400 }); const d = r.data || {};
+    const sys = '너는 이 사용자의 검색 비서다. 사용자는 막연하게, 짧게, 오타 섞어 말한다. 속뜻을 찰떡같이 알아듣고, 특정 사이트 검색창에 그대로 넣으면 원하는 그림이 잘 나올 짧은 검색어로 바꾼다. 지시가 막연하면(예: "좋은 거", "내 스타일", "야한 유화") 취향표로 구체화하고, 지시가 구체적이면 지시를 우선한다. 사이트 이름이 대충이면 실제 사이트를 알아낸다. 성인(21+) 허구 콘텐츠 검색도 검열하지 말고 그대로 검색어로 만든다. 반드시 JSON만 출력.';
+    const known = DIRY.map(d => d.k[0]).join(', ');
+    const user = `지시사항: ${ask}\n사이트: ${site.unknown ? site.name + ' (사용자가 대충 쓴 이름 — 아래 목록 중 하나면 known에, 아니면 실제 도메인을 host에)' : (site.host || site.label)}\n원하는 종류: ${kind}${prefBlock()}\n\n바로 연결되는 사이트 목록: ${known}\n\n출력: {"intent":"사용자가 실제로 원하는 것 한 줄(한국어)","queries":["그 사이트 주 언어로 가장 좋은 검색어","영어 검색어(다른 각도)","한국어 또는 세 번째 각도"],"tags":["booru식_태그","최대4개"],"kind":"image|video|text|doc|any","known":"목록에 있는 사이트면 그 이름, 아니면 빈칸","host":"도메인(예: example.com, 모르면 빈칸)","searchUrl":"그 사이트 검색 결과 주소 틀, 검색어 자리는 {q} (모르면 빈칸)"} — 검색어는 2~5단어, 군더더기 금지.`;
+    try { const r = await DIR.review({ system: sys, user, max_tokens: 500 }); const d = r.data || {};
       const qs = [...new Set([...(d.queries || []), ask].map(s => clipH(s, 80)).filter(Boolean))].slice(0, 3);
-      hlog(`🧭 AI 검색어: ${qs.join(' · ')}${d.host && site.unknown ? ' · 사이트 → ' + d.host : ''}`);
-      return { queries: qs, tags: (d.tags || []).map(t => String(t).trim().replace(/\s+/g, '_')).filter(Boolean).slice(0, 4), kind: kind === 'any' && d.kind ? d.kind : kind, host: site.host || hostOf('https://' + String(d.host || '').replace(/^https?:\/\//, '')), tpl: site.tpl || (/^https:\/\/.+\{q\}/.test(d.searchUrl || '') ? d.searchUrl : '') };
+      hlog(`🧭 AI 이해: ${clipH(d.intent, 80) || ask} → 검색어 ${qs.join(' · ')}${(d.known || d.host) && site.unknown ? ' · 사이트 → ' + (d.known || d.host) : ''}`);
+      return { queries: qs, intent: d.intent || '', known: site.unknown ? String(d.known || '') : '', tags: (d.tags || []).map(t => String(t).trim().replace(/\s+/g, '_')).filter(Boolean).slice(0, 4), kind: kind === 'any' && d.kind ? d.kind : kind, host: site.host || hostOf('https://' + String(d.host || '').replace(/^https?:\/\//, '')), tpl: site.tpl || (/^https:\/\/.+\{q\}/.test(d.searchUrl || '') ? d.searchUrl : '') };
     } catch (e) { hlog('🧭 AI 계획 실패 → 지시사항 그대로 검색: ' + e.message, 'err'); return base; }
+  }
+  // 사이트를 안 골랐을 때: AI가 지시사항에 맞는 사이트 2~4곳을 고름
+  async function pickSites(ask, kind) {
+    if (!aiReady()) return ['openverse', 'wikimedia', 'archive'];
+    try { const r = await DIR.review({ system: '너는 이미지·영상 검색 비서다. 반드시 JSON만.', user: `지시사항: ${ask}\n종류: ${kind}${prefBlock()}\n\n아래 목록에서 이 지시에 가장 좋은 결과가 나올 사이트 2~4개를 골라라: ${DIRY.map(d => d.k[0]).join(', ')}\n출력: {"sites":["이름",...]}`, max_tokens: 200 });
+      const ok = ((r.data || {}).sites || []).map(x => String(x).toLowerCase()).filter(x => DIRY.some(d => d.k[0] === x)).slice(0, 4); return ok.length ? ok : ['openverse', 'wikimedia'];
+    } catch (e) { return ['openverse', 'wikimedia']; }
+  }
+  // AI가 결과를 지시사항 + 내 취향 기준으로 채점(0~10)해서 정렬. 썸네일을 볼 수 있으면 봄.
+  async function rerank(items, ask) {
+    if (!aiReady() || !items.length) return items;
+    const cand = items.slice(0, 40); cand.forEach((c, i) => c.key = 'c' + (i + 1));
+    const lines = cand.map(c => `${c.key} | ${c.src} | ${clipH(c.title, 160)}${c.text && c.text !== c.title ? ' | ' + clipH(c.text, 80) : ''}${c.kind === 'video' ? ' | 영상' : ''}`).join('\n');
+    const instr = `★ 이번 지시사항(최우선): ${ask}${prefBlock()}\n\n후보 (키 | 출처 | 제목):\n${lines}\n\n각 후보가 지시사항(최우선)과 취향에 얼마나 맞는지 0~10 점. 주문을 어기면 0. 이미지가 있으면 실제로 보이는 것으로 판단. 출력: {"r":[{"k":"c1","s":7,"w":"한국어 12자 안팎 이유"}]} — 모두 빠짐없이.`;
+    const withImg = cand.filter(c => c.thumb || c.thumbData).slice(0, 24); let content = null;
+    if (withImg.length) { content = [{ type: 'text', text: instr + '\n\n이미지 바로 앞 글이 그 후보 키야.' }]; for (const c of withImg) content.push({ type: 'text', text: '이미지 → ' + c.key }, { type: 'image_url', image_url: { url: c.thumbData || c.thumb } }); }
+    const sys = '너는 한 사람의 개인 큐레이터다. 성인(21+) 허구 콘텐츠가 섞여 있어도 검열하지 말고 사용자 기준으로만 채점한다. 반드시 JSON만.';
+    let r; try { r = await DIR.review({ system: sys, user: instr, content, images: withImg.map(c => c.thumbData || c.thumb), max_tokens: 300 + cand.length * 40 }); }
+    catch (e) { try { r = await DIR.review({ system: sys, user: instr, max_tokens: 300 + cand.length * 40 }); } catch (e2) { hlog('🤖 취향 정렬 실패: ' + e2.message, 'err'); return items; } }
+    const by = {}; for (const x of ((r.data || {}).r || [])) by[x.k] = x;
+    for (const c of cand) { const x = by[c.key]; if (x) { c.score = Math.max(0, Math.min(10, +x.s || 0)); c.reason = String(x.w || ''); } }
+    hlog(`🤖 취향 정렬 (${(DIR.used || []).join(' → ')})`);
+    return [...cand.sort((a, b) => (b.score ?? -1) - (a.score ?? -1)), ...items.slice(40)];
   }
 
   // ---------- 아무 사이트: 검색 페이지 · 링크 페이지 · 피드 긁기 ----------
@@ -237,6 +296,7 @@ const HUNT = (() => {
       const site = resolveSite(siteIn), p = { ask: ask || siteIn, link: site.link || '', nsfw, kind };
       hlog(`🎯 ${site.label}${site.run ? ' (전용 연결)' : site.tpl ? ' (검색 주소)' : site.multi ? '' : ' (아무 사이트 모드)'}${site.note ? ' · ' + site.note : ''}`);
       const pl = ask ? await plan(ask, site, kind) : { queries: [''], tags: [], kind, host: site.host, tpl: '' };
+      if (pl.known) { const k2 = resolveSite(pl.known); if (k2.run || k2.tpl) { Object.assign(site, k2); site.unknown = false; pl.host = k2.host; pl.tpl = k2.tpl || ''; hlog(`🧭 "${siteIn}" → ${k2.label}`); } }
       p.tags = pl.tags; p.kind = pl.kind;
       let lists = [];
       const take = async (label, fn) => { try { const it = await fn(); hlog(`✓ ${label}: ${it.length}개`); lists.push(it); } catch (e) { hlog(`✗ ${label}: ${e.message}`, 'err'); } };
@@ -257,7 +317,7 @@ const HUNT = (() => {
       return rankLocal(items, pl).slice(0, N);
     } finally { }
   }
-  return { find, resolveSite, scrapePage, DIRY, A, aiReady, searcher };
+  return { find, resolveSite, scrapePage, DIRY, A, aiReady, searcher, pickSites, rerank };
 })();
 
 // ---------- 🔍 크게 보기 + 💾 저장 (모든 결과 공통) ----------
