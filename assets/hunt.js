@@ -4,7 +4,8 @@
 // 키는 금고(getKey)만 쓰고, 여기엔 키가 없다. 로그인해야 보이는 화면은 📥 수집기 확장프로그램으로.
 const HUNT = (() => {
   const enc = encodeURIComponent, clipH = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
-  const hlog = (m, cls) => { const d = document.getElementById('hLog'); if (d) { d.innerHTML += (cls ? `<span class="${cls}">${esc(m)}</span>` : esc(m)) + '\n'; d.scrollTop = 1e9; } };
+  let LOGF = null;
+  const hlog = (m, cls) => { if (LOGF) return LOGF(m, cls); const d = document.getElementById('hLog'); if (d) { d.innerHTML += (cls ? `<span class="${cls}">${esc(m)}</span>` : esc(m)) + '\n'; d.scrollTop = 1e9; } };
   const getJSON = async (u, opt) => { const r = await fetch(u, opt); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
   const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; } };
   const isDoc = u => /\.(pdf|docx?|pptx?|xlsx?|hwp|epub|txt)(\?|#|$)/i.test(u || '');
@@ -212,16 +213,13 @@ const HUNT = (() => {
   }
   const kindOk = (x, kind) => kind === 'any' || !kind || x.kind === kind || (kind === 'text' && x.kind === 'doc') || (kind === 'doc' && x.kind === 'text' && isDoc(x.url)) || (kind === 'image' && x.kind === 'video' && x.thumb);
 
-  async function hunt() {
+  // 핵심: 사이트 하나(이름/링크, 비우면 여러 곳) + 지시사항 → 결과 목록. 화면과 무관.
+  async function find({ siteIn, ask, kind = 'any', N = 40, nsfw = true, log }) {
     if (window.VAULT_READY) await window.VAULT_READY;
-    const btn = document.getElementById('hGo'), ask = document.getElementById('hAsk').value.trim(), siteIn = document.getElementById('hSite').value.trim();
-    const kind = document.getElementById('hKind').value, N = Math.max(10, Math.min(120, +document.getElementById('hN').value || 40));
-    store('tf_h_ask', ask); store('tf_h_site', siteIn); store('tf_h_kind', kind);
-    if (!ask && !/^https?:\/\//.test(siteIn)) { hlog('지시사항을 적어 줘 (링크만 넣으면 그 페이지를 통째로 긁어)', 'err'); return; }
-    btn.disabled = true; document.getElementById('hLog').innerHTML = ''; document.getElementById('results').innerHTML = ''; document.getElementById('legend').style.display = 'none';
+    LOGF = log || null;
     try {
-      const site = resolveSite(siteIn), p = { ask: ask || siteIn, link: site.link || '', nsfw: document.getElementById('nsfw').checked, kind };
-      hlog(`🎯 사이트: ${site.label}${site.run ? ' (전용 연결)' : site.tpl ? ' (검색 주소 틀)' : site.multi ? '' : ' (아무 사이트 모드)'}${site.note ? ' · ' + site.note : ''}`);
+      const site = resolveSite(siteIn), p = { ask: ask || siteIn, link: site.link || '', nsfw, kind };
+      hlog(`🎯 ${site.label}${site.run ? ' (전용 연결)' : site.tpl ? ' (검색 주소)' : site.multi ? '' : ' (아무 사이트 모드)'}${site.note ? ' · ' + site.note : ''}`);
       const pl = ask ? await plan(ask, site, kind) : { queries: [''], tags: [], kind, host: site.host, tpl: '' };
       p.tags = pl.tags; p.kind = pl.kind;
       let lists = [];
@@ -233,17 +231,26 @@ const HUNT = (() => {
         if (lists.flat().length < 6 && site.link && !/^https?:\/\/[^/]+\/?$/.test(site.link)) await take('링크 페이지', () => generic(site.host, pl, p));
       } else {
         const host = site.host || pl.host || (site.unknown && /^[a-z0-9-]+$/i.test(norm(site.name)) ? norm(site.name) + '.com' : '');
-        if (!host) throw new Error(`"${site.name}"이(가) 어느 사이트인지 모르겠어 — 도메인(예: example.com)이나 링크를 넣어 줘` + (aiReady() ? '' : ' (금고를 열면 AI가 이름으로 찾아 줘)'));
+        if (!host) throw new Error(`"${site.name}"이(가) 어느 사이트인지 모르겠어 — 주소(예: example.com)나 링크로 넣어 줘` + (aiReady() ? '' : ' (금고를 열면 AI가 이름으로 찾아 줘)'));
         if (site.unknown) hlog(`🧭 "${site.name}" → ${host}`);
-        await Promise.all([take(host + ' 직접', () => generic(host, pl, p)), take('🔎 AI 웹검색', () => aiWeb(host, pl, p))]);
+        await Promise.all([take(host, () => generic(host, pl, p)), take('🔎 AI 웹검색', () => aiWeb(host, pl, p))]);
       }
-      // 섞기 + 중복 제거 + 종류 거르기
       const all = [], seen = new Set();
       for (let i = 0; lists.some(l => l[i]); i++) for (const l of lists) { const x = l[i]; if (x && !seen.has(x.id) && (x.thumb || x.full || x.video || x.url !== '#')) { seen.add(x.id); all.push(x); } }
-      let items = all.filter(x => kindOk(x, pl.kind)); if (!items.length && all.length) { hlog(`(${pl.kind} 종류만 고르면 0개라 전부 보여 줄게)`); items = all; }
+      let items = all.filter(x => kindOk(x, pl.kind)); if (!items.length && all.length) items = all;
+      return rankLocal(items, pl).slice(0, N);
+    } finally { LOGF = null; }
+  }
+  async function hunt() {
+    const btn = document.getElementById('hGo'), ask = document.getElementById('hAsk').value.trim(), siteIn = document.getElementById('hSite').value.trim();
+    const kind = document.getElementById('hKind').value, N = Math.max(10, Math.min(120, +document.getElementById('hN').value || 40));
+    store('tf_h_ask', ask); store('tf_h_site', siteIn); store('tf_h_kind', kind);
+    if (!ask && !/^https?:\/\//.test(siteIn)) { hlog('지시사항을 적어 줘 (링크만 넣으면 그 페이지를 통째로 긁어)', 'err'); return; }
+    btn.disabled = true; document.getElementById('hLog').innerHTML = ''; document.getElementById('results').innerHTML = ''; document.getElementById('legend').style.display = 'none';
+    try {
+      let items = await find({ siteIn, ask, kind, N, nsfw: document.getElementById('nsfw').checked });
       if (!items.length) throw new Error('찾은 게 0개야. 지시사항을 짧게 바꾸거나, 사이트 링크(검색 결과 페이지)를 직접 붙여 봐. 로그인해야 보이는 곳은 📥 수집기로.');
-      items = rankLocal(items, pl).slice(0, N); items.forEach((c, i) => c.key = 'c' + (i + 1));
-      window.LAST_ASK = ask;
+      items.forEach((c, i) => c.key = 'c' + (i + 1));
       if (document.getElementById('aiReview').checked && aiReady()) { hlog(`🤖 ${items.length}개를 지시사항 기준으로 AI 검수 중…`); render(await score(items, ask)); }
       else { hlog(`→ ${items.length}개 썸네일 (누르면 크게 · 💾 저장)`); renderPlain(items); }
       document.getElementById('results').scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -251,13 +258,14 @@ const HUNT = (() => {
     finally { btn.disabled = false; }
   }
   function init() {
+    if (!document.getElementById('hGo')) return;
     const $$ = id => document.getElementById(id);
     $$('hAsk').value = store('tf_h_ask') || ''; $$('hSite').value = store('tf_h_site') || ''; $$('hKind').value = store('tf_h_kind') || 'any';
     $$('hSiteList').innerHTML = DIRY.map(d => `<option value="${esc(d.k[0])}">${esc(d.k.slice(1, 3).join(' · '))}</option>`).join('');
     $$('hGo').onclick = hunt; $$('hAsk').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) hunt(); }; $$('hSite').onkeydown = e => { if (e.key === 'Enter') hunt(); };
     $$('hSites').textContent = DIRY.map(d => d.k[0]).join(' · ');
   }
-  return { init, hunt, resolveSite, scrapePage, DIRY, A };
+  return { init, hunt, find, resolveSite, scrapePage, DIRY, A, aiReady };
 })();
 
 // ---------- 🔍 크게 보기 + 💾 저장 (모든 결과 공통) ----------

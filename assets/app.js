@@ -1,10 +1,6 @@
 // 취향 인기작 찾기 — 모든 데이터는 실행할 때 원 사이트에서 불러옴. 키는 localStorage에만.
-const $ = s => document.querySelector(s);
-const DEF = { model: 'google/gemini-2.5-flash-lite', fallback: 'google/gemma-4-26b-a4b-it:free', relay: 'https://tastefinder-relay.schockwave719.workers.dev', subs: 'StableDiffusion,aiArt,ImaginaryCharacters,oilpainting,ukiyoe', pins: 'schockwave719/fyhov' };
-const store = (k, v) => v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v);
 let DEFAULT_TASTE = '';
 const log = (m, cls) => { const d = $('#log'); d.innerHTML += (cls ? `<span class="${cls}">${esc(m)}</span>` : esc(m)) + '\n'; d.scrollTop = 1e9; };
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 function bindSetting(id, key, def = '') {
   const el = $('#' + id); el.value = store(key) ?? def;
@@ -48,7 +44,6 @@ async function updateEstimate() {
 // ---------- 소스 ----------
 const PERIOD_YT = { Day: 'day', Week: 'week', Month: 'month' };
 const civHeaders = () => getKey('civitai') ? { Authorization: 'Bearer ' + getKey('civitai') } : {};
-const civThumb = (url, type) => url.replace(/\/(original=true|width=\d+)[^/]*\//, type === 'video' ? '/anim=false,width=450/' : '/width=450/');
 
 async function srcCivitaiImages({ period, kw, nsfw }) {
   const u = new URL('https://civitai.com/api/v1/images');
@@ -81,16 +76,6 @@ async function srcCivitaiModels({ period, kw, nsfw }) {
     };
   });
 }
-function relayURL(path) {
-  const r = (store('tf_relay') || DEF.relay).replace(/\/$/, '');
-  if (!r) throw new Error('중계 주소가 없어서 건너뜀 (⚙️ 설정 → 중계 주소)');
-  return r + path;
-}
-async function relayJSON(path) {
-  const j = await (await fetch(relayURL(path))).json();
-  if (j.error) throw new Error(j.error);
-  return j.items || [];
-}
 async function srcArca({ period, kw }) {
   const board = encodeURIComponent(store('tf_arca') || 'aiart'), days = { Day: 1, Week: 7, Month: 31 }[period];
   let all = [];
@@ -120,7 +105,6 @@ async function srcYtRss({ period }) {
 }
 
 const daysOf = p => ({ Day: 1, Week: 7, Month: 31 })[p];
-const unesc = s => (s || '').replace(/&amp;/g, '&');
 async function srcPin({ kw }) {
   const q = kw || 'oil painting portrait woman';
   return (await relayJSON('/pin?q=' + encodeURIComponent(q))).map(x => ({
@@ -133,15 +117,6 @@ async function srcPinRss({ kw }) {
   for (const b of boards) { const [user, board] = b.split('/'); try { out = out.concat((await relayJSON(`/pinrss?user=${encodeURIComponent(user)}&board=${encodeURIComponent(board || '')}`)).map((x, i) => ({ ...x, i, b }))); } catch (e) { log('Pinterest ' + b + ': ' + e.message, 'err'); } }
   if (kw) out = out.filter(x => (x.title || '').toLowerCase().includes(kw.toLowerCase()));
   return out.map((x, i) => ({ src: 'Pinterest 보드', id: 'pb' + i + (x.url || '').slice(-12), url: x.url, thumb: x.thumb, title: x.title || x.b, extra: x.b, pop: 100 - x.i, popText: '보드 ' + x.b, adult: false }));
-}
-function redditItem(d) {
-  let img = '';
-  try { const im = d.preview.images[0]; const rs = im.resolutions || []; img = unesc((rs[Math.min(3, rs.length - 1)] || im.source).url); } catch (e) { }
-  if (!img && d.media_metadata) { const m = Object.values(d.media_metadata)[0]; img = unesc((m && m.p && m.p.length && m.p[Math.min(3, m.p.length - 1)].u) || (m && m.s && m.s.u) || ''); }
-  if (!img && /^https?:.*\.(jpe?g|png|webp|gif)$/i.test(d.url || '')) img = d.url;
-  if (!img && /^https?:/.test(d.thumbnail || '')) img = d.thumbnail;
-  return { src: 'Reddit', id: 'rd' + d.id, url: 'https://www.reddit.com' + (d.permalink || `/comments/${d.id}`), thumb: img, title: d.title + (d.selftext ? ' — ' + d.selftext.slice(0, 120) : ''),
-    extra: 'r/' + d.subreddit, by: d.author, pop: (d.score || 0) + (d.num_comments || 0) * 2, popText: `▲ ${d.score || 0} · 💬 ${d.num_comments || 0}`, adult: !!d.over_18, isPost: !img };
 }
 async function srcReddit({ period, kw, nsfw }) {
   const subs = (store('tf_subs') || DEF.subs).split(',').map(s => s.trim().replace(/^r\//, '')).filter(Boolean);
@@ -162,7 +137,6 @@ async function srcReddit({ period, kw, nsfw }) {
   if (kw) { const k = kw.toLowerCase(); out = out.filter(x => x.title.toLowerCase().includes(k)); }
   return out;
 }
-const xIdOf = s => (String(s).match(/status(?:es)?\/(\d{6,})/) || String(s).match(/^(\d{6,})$/) || [])[1];
 function xItem(t, from) {
   const m = t.media || {}, ph = (m.photos || [])[0], vd = (m.videos || [])[0], all = (m.all || [])[0];
   const thumb = (ph && ph.url) || (vd && vd.thumbnail_url) || (all && (all.thumbnail_url || all.url)) || '';
