@@ -42,7 +42,8 @@ async function siteFetch(site, url, allHosts) {
   const hosts = [...new Set([host, ...(allHosts || [])].filter(Boolean))].join(',');
   const j = await (await fetch(relayURL('/fetch?url=' + encodeURIComponent(url) + '&hosts=' + encodeURIComponent(hosts)), { headers: { 'X-Relay-Token': tok } })).json();
   if (j.error) throw new Error('중계: ' + j.error);
-  if (!j.ok) throw new Error(`HTTP ${j.status} (${host})` + (derr ? ' · 직접 접속도 막힘(CORS)' : ''));
+  if (!j.ok) { const WHY = { 451: '이 사이트는 중계 서버가 있는 지역(한국 등)에서 법으로 막혀 있어', 403: '사이트가 자동 접속(봇)을 막았어', 429: '사이트가 너무 자주 왔다고 잠깐 막았어', 404: '그 주소는 없어', 503: '사이트가 봇 확인 화면을 띄웠어', 401: '로그인해야 볼 수 있어' };
+    throw Object.assign(new Error(`${WHY[j.status] || '사이트가 거절했어'} (${host}, ${j.status})`), { status: j.status }); }
   return { text: j.text, ct: j.contentType || '', finalUrl: j.finalUrl || url, via: '중계' };
 }
 

@@ -238,16 +238,22 @@ const HUNT = (() => {
     const site = { name: host, url: `https://${host}/`, via: 'auto', type: 'auto', adult: p.nsfw }, hosts = [host, host.split('.').slice(-2).join('.')];
     const tpls = [...new Set([pl.tpl, `https://${host}/search?q={q}`, `https://${host}/?s={q}`, `https://${host}/search?query={q}`, `https://${host}/search/{q}`].filter(Boolean))];
     const q = pl.queries[0]; let out = [];
-    const grab = async (url, label) => { try { const r = await siteFetch(site, url, hosts); const it = scrapePage(r.text, r.finalUrl).filter(x => (x.url || '') !== `https://${host}/` || x.thumb);
-        hlog(`  🌐 ${label}: ${it.length}개 (${r.via})`); return it.map(x => mk({ src: host, ...x, adult: false })); } catch (e) { hlog(`  🌐 ${label}: ${e.message}`, 'err'); return []; } };
+    const BLOCK = [401, 403, 429, 451, 503];
+    const grab = async (url, label) => { if (p.blocked && p.blocked.status === 451) return []; try { const r = await siteFetch(site, url, hosts); const it = scrapePage(r.text, r.finalUrl).filter(x => (x.url || '') !== `https://${host}/` || x.thumb);
+        hlog(`  🌐 ${label}: ${it.length}개 (${r.via})`); return it.map(x => mk({ src: host, ...x, adult: false })); } catch (e) { hlog(`  🌐 ${label}: ${e.message}`, 'err'); if (BLOCK.includes(e.status) && !p.blocked) p.blocked = { host, status: e.status, url }; return []; } };
     if (p.link && !/^https?:\/\/[^/]+\/?$/.test(p.link)) out = out.concat(await grab(p.link, '링크 페이지'));
     for (let i = 0; q && i < tpls.length && out.length < 12; i += 2) out = out.concat(...await Promise.all(tpls.slice(i, i + 2).map(t => grab(t.replace(/\{q\}/g, enc(q)), '검색 ' + t.replace(/^https:\/\/[^/]+/, '').replace(/\?.*/, '?…')))));
-    if (out.length < 4) for (const f of ['/feed', '/rss', '/feed.xml', '/rss.xml']) { const it = await grab(`https://${host}${f}`, '피드 ' + f); if (it.length) { const k = tokens(pl.queries.join(' ')); out = out.concat(k.length ? it.filter(x => k.some(t => (x.title + x.text).toLowerCase().includes(t))).concat(it) : it); break; } }
+    if (out.length < 4 && !p.blocked) for (const f of ['/feed', '/rss', '/feed.xml', '/rss.xml']) { const it = await grab(`https://${host}${f}`, '피드 ' + f); if (it.length) { const k = tokens(pl.queries.join(' ')); out = out.concat(k.length ? it.filter(x => k.some(t => (x.title + x.text).toLowerCase().includes(t))).concat(it) : it); break; } }
+    if (p.blocked) { const t = pl.tpl || `https://${host}/search?q={q}`; p.blocked.url = p.link || (q ? t.replace(/\{q\}/g, enc(q)) : `https://${host}/`); }
     return out;
   }
   // AI 웹검색: 고른 AI(없으면 검색 되는 첫 AI)의 웹검색 도구로 site:도메인 페이지 주소를 받고, 각 페이지를 열어 대표 그림/영상/글을 뽑는다.
   // Gemini = Google 검색 · Claude = web_search(allowed_domains) · OpenAI/Grok = Responses API web_search
   const SEARCHERS = ['gemini', 'anthropic', 'openai', 'xai'];
+  function searchers() {
+    const sel = MODELS.manual(), prov = sel.startsWith('gemini:') ? 'gemini' : sel.startsWith('anthropic:') ? 'anthropic' : sel.startsWith('oa:') ? sel.split(':')[1] : '';
+    return [...new Set([prov, ...SEARCHERS])].filter(p => SEARCHERS.includes(p) && getKey(p)).map(p => { const L = DIR.lists || {}, mine = p === prov ? sel.split(':').slice(p === 'gemini' || p === 'anthropic' ? 1 : 2).join(':') : ''; return { p, model: mine || (L[p] || [])[0] || { gemini: 'gemini-flash-latest', anthropic: 'claude-sonnet-4-5', openai: 'gpt-5', xai: 'grok-4' }[p] }; });
+  }
   function searcher() {
     const sel = MODELS.manual(), prov = sel.startsWith('gemini:') ? 'gemini' : sel.startsWith('anthropic:') ? 'anthropic' : sel.startsWith('oa:') ? sel.split(':')[1] : '';
     const order = [prov, ...SEARCHERS].filter(p => SEARCHERS.includes(p) && getKey(p));
@@ -265,13 +271,16 @@ const HUNT = (() => {
     throw new Error('웹검색 안 되는 AI: ' + p);
   }
   async function aiWeb(host, pl, p) {
-    const s = searcher(); if (!s) return [];
+    const list = searchers(); if (!list.length) return [];
     const prompt = `웹 검색으로 ${host ? 'site:' + host + ' 안에서 ' : ''}다음 지시사항에 가장 잘 맞는 개별 페이지(${{ image: '그림·사진', video: '영상', text: '글', doc: '문서·PDF' }[pl.kind] || '그림·영상·글'})를 최대 15개 찾아라. 지시사항: ${p.ask}\n검색어 힌트: ${pl.queries.join(' / ')}\n출력은 한 줄에 하나씩 실제 페이지의 전체 https 주소만. 설명 금지. 없는 주소를 지어내지 마라.`;
-    const j = await aiWebCall(s.p, s.model, prompt, host);
-    const raw = JSON.stringify(j).replace(/\\n/g, ' ').replace(/\\u0026/g, '&');
-    let urls = [...new Set((raw.match(/https?:\/\/[^\s<>"'\\)\]]+/g) || []).map(u => u.replace(/[.,;]+$/, '')))].filter(u => !/vertexaisearch|google\.com\/search|googleapis\.com|anthropic\.com|openai\.com|x\.ai\/|gstatic/.test(u));
-    if (host) urls = urls.filter(u => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); });
-    hlog(`  🔎 AI 웹검색(${s.p} ${s.model}): 페이지 ${urls.length}개`);
+    let urls = [];
+    for (const s of list.slice(0, 2)) { // 첫 AI가 못 찾거나 거절하면 다음 AI로 (성인 사이트는 AI마다 다름)
+      let j; try { j = await aiWebCall(s.p, s.model, prompt, host); } catch (e) { hlog(`  🔎 ${s.p}: ${e.message}`, 'err'); continue; }
+      const raw = JSON.stringify(j).replace(/\\n/g, ' ').replace(/\\u0026/g, '&');
+      urls = [...new Set((raw.match(/https?:\/\/[^\s<>"'\\)\]]+/g) || []).map(u => u.replace(/[.,;]+$/, '')))].filter(u => !/vertexaisearch|google\.com\/search|googleapis\.com|anthropic\.com|openai\.com|x\.ai\/|gstatic/.test(u));
+      if (host) urls = urls.filter(u => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); });
+      hlog(`  🔎 AI 웹검색(${s.p} ${s.model}): 페이지 ${urls.length}개`); if (urls.length) break;
+    }
     const hs = [...new Set(urls.map(hostOf).concat(host ? [host] : []))];
     const pages = await Promise.all(urls.slice(0, 12).map(async u => { try { const h = hostOf(u), rr = await siteFetch({ name: h, url: `https://${h}/`, via: 'auto', type: 'html' }, u, hs);
       const it = scrapePage(rr.text, rr.finalUrl); const first = it.find(x => x.thumb || x.video) || it[0]; return first ? [mk({ src: '🔎 ' + h, ...first, url: u, adult: false }), ...it.filter(x => x !== first && (x.thumb || x.video)).slice(0, 3).map(x => mk({ src: '🔎 ' + h, ...x, adult: false }))] : [mk({ src: '🔎 ' + h, url: u, title: u })]; }
@@ -314,7 +323,7 @@ const HUNT = (() => {
       const all = [], seen = new Set();
       for (let i = 0; lists.some(l => l[i]); i++) for (const l of lists) { const x = l[i]; if (x && !seen.has(x.id) && (x.thumb || x.full || x.video || x.url !== '#')) { seen.add(x.id); all.push(x); } }
       let items = all.filter(x => kindOk(x, pl.kind)); if (!items.length && all.length) items = all;
-      return rankLocal(items, pl).slice(0, N);
+      const res = rankLocal(items, pl).slice(0, N); res.blocked = p.blocked || null; return res;
     } finally { }
   }
   return { find, resolveSite, scrapePage, DIRY, A, aiReady, searcher, pickSites, rerank };

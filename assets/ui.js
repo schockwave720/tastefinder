@@ -93,6 +93,27 @@ function paintSites() {
   document.querySelectorAll('#quick button').forEach(b => b.onclick = () => addSite(b.dataset.q));
 }
 
+// ---------- 막힌 사이트: 내 브라우저로 열고 📥 수집기로 모으기 ----------
+function blockedHint(b) {
+  const d = document.createElement('div'); d.className = 'blocked';
+  d.innerHTML = `🚧 <b>${esc(b.host)}</b>는 우리 중계 서버로는 못 열어 (${b.status === 451 ? '그 지역에서 법으로 막힌 사이트' : '사이트가 자동 접속을 막음'}). 대신 <b>네 브라우저</b>로 열어서 모으면 돼:
+    <ol><li><a href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">↗ ${esc(b.host)} 검색 결과를 새 창으로 열기</a>${b.status === 451 ? ' (한국에서 막힌 곳이면 VPN을 켜고)' : ''}</li>
+    <li>그 창에서 <b>⛏ 그림발굴 수집기</b> 아이콘 → <b>지금 이 페이지 수집</b> (또는 스크롤하며 수집)</li>
+    <li>이 탭으로 돌아오면 위 <b>📥 수집기로 모은 것</b>에 썸네일이 바로 떠 — 크게 보기·저장·🎨 NAI도 똑같이 돼</li></ol>
+    <span class="muted">수집기가 아직 없으면 <a href="downloads/collector.zip" download>collector.zip</a>을 받아 풀고 chrome://extensions → 개발자 모드 → "압축해제된 확장 프로그램 로드"로 그 폴더를 골라.</span>`;
+  return d;
+}
+function paintInbox2(scroll) {
+  const all = [...INBOX.map.values()].sort((a, b) => b.ts - a.ts), btn = byId('inboxBtn');
+  if (btn) btn.innerHTML = all.length ? `📥 수집기로 모은 것 <b>${all.length}</b>개 <button class="ghost" id="inboxShow">보기</button> <button class="ghost" id="inboxClr">비우기</button>` : `📥 수집기${INBOX.ext ? ' 연결됨' : ''} — 막힌 사이트는 네 브라우저로 열고 수집기로 모으면 여기 떠`;
+  if (btn && all.length) { byId('inboxShow').onclick = () => paintInbox2(true); byId('inboxClr').onclick = () => { INBOX.map.clear(); window.postMessage({ tf: 'app', type: 'clear' }, location.origin); const s = byId('inboxSec'); if (s) s.remove(); paintInbox2(); }; }
+  if (!scroll && !byId('inboxSec')) return;
+  let sec = byId('inboxSec'); if (!sec) { sec = document.createElement('div'); sec.className = 'sec'; sec.id = 'inboxSec'; byId('out').prepend(sec); }
+  sec.innerHTML = `<h3>📥 수집기로 모은 것 <small>${all.length}개 · 최신 순</small></h3><div class="thumbs"></div>`;
+  const grid = sec.querySelector('.thumbs'); all.slice(0, 300).forEach(c => grid.appendChild(cell(c)));
+  if (scroll) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 // ---------- ⑤ 썸네일 ----------
 function cell(c) {
   const d = document.createElement('div'), src = c.thumb || c.full || c.thumbData, link = c.url && c.url !== '#' ? `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" title="원래 사이트 새 창">↗</a>` : '';
@@ -120,12 +141,14 @@ async function go() {
       let items = await HUNT.find({ siteIn: s.name, ask, kind, N: 40, nsfw: true, log: m => dlog(m) });
       if (items.length > 1 && PREFS.mode() === 'rank' && HUNT.aiReady()) { lines[k] = `🤖 ${s.name}: ${items.length}개를 내 취향 순으로 고르는 중…`; upd(); items = await HUNT.rerank(items, ask); }
       const grid = sec.querySelector('.thumbs'); items.forEach(c => grid.appendChild(cell(c))); total += items.length;
+      if (items.blocked) sec.insertBefore(blockedHint(items.blocked), grid);
       sec.querySelector('small').textContent = items.length ? `${items.length}개` : '못 찾았어 (자세한 기록 참고)';
-      lines[k] = items.length ? `✓ ${s.name}: ${items.length}개` : `✗ ${s.name}: 0개`;
+      lines[k] = items.length ? `✓ ${s.name}: ${items.length}개` : items.blocked ? `🚧 ${s.name}: 중계로는 막힌 사이트 — 아래 안내대로 네 브라우저로 열고 수집기로 모아 줘` : `✗ ${s.name}: 0개`;
+      if (items.blocked && !items.length) sec.querySelector('small').textContent = '막힘 — 네 브라우저로';
     } catch (e) { sec.querySelector('small').textContent = '실패'; lines[k] = `✗ ${s.name}: ${e.message}`; }
     upd(); } };
   await Promise.all([worker(), worker(), worker()]);
-  lines.z = total ? `→ 모두 ${total}개 · 썸네일을 누르면 크게, 💾 저장, ↗ 원래 사이트` : '→ 하나도 못 찾았어. 찾는 말을 짧게(영어도) 바꾸거나, ① 에 Gemini/Claude 같은 🔎 AI 키를 넣어 봐.';
+  lines.z = !total && document.querySelector('.blocked') ? '→ 막힌 사이트는 🚧 안내를 따라 해 줘' : total ? `→ 모두 ${total}개 · 썸네일을 누르면 크게, 💾 저장, ↗ 원래 사이트` : '→ 하나도 못 찾았어. 찾는 말을 짧게(영어도) 바꾸거나, ① 에 Gemini/Claude 같은 🔎 AI 키를 넣어 봐.';
   upd(); btn.disabled = false;
 }
 
@@ -147,4 +170,5 @@ async function go() {
   byId('prefResetTaste').onclick = () => { PREFS.reset('taste'); byId('prefTaste').value = PREFS.taste(); };
   byId('prefResetOrders').onclick = () => { PREFS.reset('orders'); byId('prefOrders').value = PREFS.orders(); };
   window.onVaultChange = () => loadAI(true);
+  window.onInbox = () => paintInbox2(!!byId('inboxSec') || document.querySelector('.blocked') != null); initInbox(); paintInbox2();
 });

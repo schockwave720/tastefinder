@@ -45,6 +45,8 @@ main{max-width:1200px}
 .gen-cols{display:flex;gap:16px;flex-wrap:wrap}.gen-src{flex:0 0 220px}.gen-src img{width:220px;max-height:330px;object-fit:contain;background:#000;border-radius:10px;display:block}.gen-lbl{font-size:12px;color:var(--muted);margin-bottom:4px}
 .gen-ctl{flex:1;min-width:280px}.gen-msg{white-space:pre-wrap;margin-top:8px;font-size:14px}
 .gen-out{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:14px}.gen-res img{width:100%;border-radius:10px;display:block;background:#000}
+.blocked{background:#2a1f10;border:1px solid var(--acc);border-radius:12px;padding:10px 14px;margin:6px 0 10px;font-size:14px;line-height:1.7}.blocked a{color:var(--acc2)}.blocked ol{margin:4px 0 4px 18px;padding:0}
+#inboxBtn button{padding:3px 10px;font-size:12px}
 .lb-open{background:var(--acc2);color:#04121f !important;border-radius:10px;padding:7px 14px;font-weight:700;text-decoration:none}
 @media (max-width:600px){.thumbs{grid-template-columns:repeat(3,1fr);gap:6px}.tcell .btns{opacity:1}.krow b{flex-basis:80px}}
 </style>
@@ -84,6 +86,7 @@ main{max-width:1200px}
   <div class="addrow"><input type="text" id="siteIn" placeholder="대충 써도 돼 (예: 시빗 · 핀터 · 유튭, 트위터 · https://example.com) — 쉼표로 여러 개"><button id="addBtn">＋ 추가</button></div>
   <div id="mySites"></div>
   <div class="quick">자주 쓰는 곳 (누르면 추가): <span id="quick"></span></div>
+  <div class="quick" id="inboxBtn"></div>
 </section>
 
 <section class="step">
