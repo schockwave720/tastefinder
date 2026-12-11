@@ -121,22 +121,29 @@ function browseHunt(sec, s, info) {
   const job = 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), note = document.createElement('div'); note.className = 'bnote muted';
   note.innerHTML = `🖐 대기 중 — 네 브라우저로 <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url.replace(/^https:\/\//, '').slice(0, 70))}</a> 를 열어 볼게`;
   sec.insertBefore(note, sec.querySelector('.thumbs'));
-  const J = JOBS[job] = { sec, note, seen: new Set([...sec.querySelectorAll('.tcell')].map(x => x._c && x._c.id)), n: 0 };
+  const J = JOBS[job] = { sec, note, name: s.name, seen: new Set(), n: 0 };
   HQ = HQ.then(() => new Promise(res => { // 한 번에 한 사이트씩 (창이 여러 개 뜨지 않게)
     const secs = +byId('browseSecs').value || 15; J.done = res; note.innerHTML = `🖐 네 브라우저 작은 창에서 <b>${esc(s.name)}</b> 뒤지는 중… (${secs}초 스크롤)`;
     window.postMessage({ tf: 'app', type: 'hunt', url, seconds: secs, job }, location.origin);
     setTimeout(() => { if (J.done) { J.done = null; res(); note.textContent = '🖐 수집기 응답이 없어 — 확장프로그램을 새로 고치고(chrome://extensions ↻) 이 탭도 새로고침해 줘'; } }, (secs + 70) * 1000);
   }));
 }
-window.onCollect = (items, job) => { const J = JOBS[job]; if (!J) return; const grid = J.sec.querySelector('.thumbs'); let k = 0;
-  for (const c of items) { if (J.seen.has(c.id)) continue; J.seen.add(c.id); c.src = '🖐 ' + c.src; grid.appendChild(cell(c)); k++; }
-  J.n += k; J.note.innerHTML = `🖐 네 브라우저에서 +${J.n}개 모았어`; J.sec.querySelector('small').textContent = `${J.sec.querySelectorAll('.tcell').length}개`; };
+window.onCollect = (items, job) => { const J = JOBS[job]; if (!J) return; const fresh = [];
+  for (const c of items) { if (J.seen.has(c.id)) continue; J.seen.add(c.id); c.src = '🖐 ' + c.src; fresh.push(c); }
+  J.n += fresh.length; mixFeed('🖐' + J.name, fresh); J.note.innerHTML = `🖐 네 브라우저에서 +${J.n}개 모았어`; J.sec.querySelector('small').textContent = `+🖐 ${J.n}개`; };
 window.onHuntDone = d => { const J = JOBS[d.job]; if (!J) return; const done = J.done; J.done = null; if (done) done();
   J.note.innerHTML = d.error ? `🖐 실패: ${esc(d.error)}` : J.n ? `🖐 네 브라우저(내 로그인)에서 ${J.n}개 모았어` : `🖐 그 창에서 그림을 못 찾았어 — 창을 앞에 열어 뒀어. 로그인이 필요하면 거기서 로그인(“로그인 상태 유지” 체크)하고 다시 🔍 눌러 — 다음부턴 기억돼. 한국에서 막힌 사이트면 VPN을 켜고.`; };
 // 수집기가 뭔지 + 설치법 (전문용어 없이)
-const EXT_HELP = `<b>수집기</b> = 크롬에 붙이는 작은 도우미야. 우리 앱은 서버에서 사이트를 읽는데, 로그인이 필요하거나 한국에서 막힌 사이트는 서버가 못 들어가. 수집기를 깔면 <b>네 크롬이 직접</b> 그 사이트를 열고(네 로그인 그대로) 스크롤하며 그림을 모아서 여기로 보내 줘. 비밀번호는 안 건드려.
-  <ol><li><a href="downloads/collector.zip" download>collector.zip</a> 받아서 압축 풀기</li><li>크롬 주소창에 <code>chrome://extensions</code> → 오른쪽 위 <b>개발자 모드</b> 켜기 (예전 수집기가 있으면 먼저 <b>삭제</b>)</li><li><b>압축해제된 확장 프로그램 로드</b> → 방금 푼 폴더 고르기 → 이 탭 새로고침</li></ol>
-  그다음 크롬에서 아카라이브·pixiv·reddit 등에 한 번 로그인(“로그인 상태 유지” 체크)해 두면 끝. 다음부턴 알아서 들어가.`;
+const EXT_HELP = `<b>수집기</b> = 크롬에 붙이는 작은 도우미야. 로그인이 필요하거나 한국에서 막힌 사이트를 <b>네 크롬이 직접</b> 열어서(네 로그인 그대로) 그림을 모아 여기로 보내 줘. 원본 저장도 이게 해. 비밀번호는 안 건드려.
+  <br><b>⚠ 컴퓨터(윈도우·맥)의 크롬이나 엣지에서만 돼.</b> 휴대폰·아이패드·사파리는 안 돼.
+  <ol style="line-height:1.7"><li><a href="downloads/collector.zip" download>collector.zip</a> 누르기 → 다운로드 폴더에 저장됨</li>
+  <li>그 zip 파일을 <b>우클릭 → "압축 풀기"(맥은 더블클릭)</b> → <code>collector</code> 폴더가 생김. 안에 <code>manifest.json</code>이 보이면 맞아</li>
+  <li>크롬 주소창에 <code>chrome://extensions</code> 입력 → 엔터 (엣지는 <code>edge://extensions</code>)</li>
+  <li>오른쪽 위 <b>개발자 모드</b> 스위치 켜기 (엣지는 왼쪽 아래)</li>
+  <li>예전 "그림발굴 수집기"가 있으면 <b>삭제</b></li>
+  <li>왼쪽 위 <b>압축해제된 확장 프로그램을 로드합니다</b> → 2번의 <b>폴더</b>를 골라 "선택" (zip 파일 말고 폴더!)</li>
+  <li>이 탭으로 돌아와 <b>새로고침(F5)</b> → 맨 위 ① 상태판에 🧩 수집기 <b>정상</b>이 뜨면 끝</li></ol>
+  막히면: "매니페스트 파일이 없거나 읽을 수 없습니다" = 폴더를 한 단계 잘못 고른 거야 → <code>manifest.json</code>이 바로 들어 있는 폴더를 골라. 그다음 크롬에서 아카라이브·pixiv 등에 한 번 로그인(“로그인 상태 유지”)해 두면 다음부턴 알아서 들어가.`;
 function extNeed(sec, s, info) {
   const url = HUNT.browseUrl(s.name, info.q, info.tags, info.host, info.tpl), d = document.createElement('div'); d.className = 'blocked';
   d.innerHTML = `🖐 여기서 못 찾았어. <b>네 크롬으로 직접 뒤지면</b> 찾을 수 있는데, 그러려면 <b>수집기</b>가 깔려 있어야 해 (지금 안 보여).${url ? ` 일단 손으로 보려면 <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">↗ ${esc(s.name)} 검색을 새 창으로 열기</a>.` : ''}<details style="margin-top:6px"><summary>수집기가 뭐고 어떻게 깔아?</summary>${EXT_HELP}</details>`;
@@ -158,31 +165,68 @@ function cell(c) {
   d._c = c; d.onclick = e => { if (e.target.closest('a')) return; if (e.target.classList.contains('nv')) return NAI.open(c); const all = [...document.querySelectorAll('#out .tcell')].filter(x => x._c && x.style.display !== 'none'); LB.open(all.map(x => x._c), Math.max(0, all.indexOf(d))); if (e.target.classList.contains('sv')) setTimeout(() => document.querySelector('#lb .lb-save').click(), 50); };
   return d;
 }
+// ---------- 섞어 보여주기 + 비슷한 그림 접기 ----------
+// 사이트별로 묶지 않고, 찾아오는 대로 사이트를 번갈아 한 장씩 흘려 넣는다. 같은 글·연작·같은 그림(크기만 다른 것)은 대표 1장 + "+N" 배지.
+const MIX = { grid: null, q: new Map(), timer: null, keys: new Map(), hs: [], n: 0 };
+const normT = t => String(t || '').toLowerCase().replace(/\(제목 없음\)/g, '').replace(/[\d#№_\-–—.,:;!?'"()[\]{}|/\\~*+=]+/g, ' ').replace(/\b(part|pt|page|p|vol|ch|chapter|no|ep|화|편|부)\b/g, ' ').replace(/\s+/g, ' ').trim();
+function imgKey(u) { try { const x = new URL(u); let f = x.pathname.split('/').pop() || ''; f = f.replace(/\.\w+$/, '').replace(/_p\d+(_(master|square|custom)1200)?$/, '').replace(/[-_](\d{2,4}x\d{2,4}|small|medium|large|thumb|orig)$/i, ''); return f.length >= 6 ? 'i:' + f.toLowerCase() : ''; } catch (e) { return ''; } }
+function dupKeys(c) {
+  const k = [], im = c.full || c.thumb; if (im) { const a = imgKey(im); if (a) k.push(a); }
+  for (const o of c.orig || []) { const a = imgKey(o); if (a) k.push(a); }
+  const u = String(c.url || '').split('#')[0]; if (u && u !== '#' && u !== im && u !== c.thumb && !/search|[?&](q|tags|keyword|query|s)=/i.test(u)) k.push('u:' + u.replace(/^https?:\/\/(www\.|old\.)?/, '').replace(/\/$/, ''));
+  const t = normT(c.title); if (t.length >= 6 && c.by) k.push('t:' + (c.by || '').toLowerCase() + '|' + t);
+  return [...new Set(k)];
+}
+function dHash(src) { return new Promise(res => { if (!src || src.startsWith('data:') === false && !/^https?:/.test(src)) return res(null); const im = new Image(); im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer';
+  const t = setTimeout(() => res(null), 8000); im.onload = () => { clearTimeout(t); try { const cv = document.createElement('canvas'); cv.width = 9; cv.height = 8; const x = cv.getContext('2d'); x.drawImage(im, 0, 0, 9, 8); const d = x.getImageData(0, 0, 9, 8).data; let h = []; for (let y = 0; y < 8; y++) for (let i = 0; i < 8; i++) { const p = (y * 9 + i) * 4, q = p + 4; h.push((d[p] + d[p + 1] + d[p + 2]) > (d[q] + d[q + 1] + d[q + 2]) ? 1 : 0); } res(h); } catch (e) { res(null); } }; im.onerror = () => { clearTimeout(t); res(null); }; im.src = src; }); }
+const ham = (a, b) => { let n = 0; for (let i = 0; i < 64; i++) n += a[i] !== b[i]; return n; };
+function mixStart(out) {
+  out.innerHTML = `<div id="siteNotes"></div><div class="sec" id="mixSec"><h3>🎯 발굴한 그림 <small>0장</small></h3><div class="thumbs"></div></div>`;
+  MIX.grid = out.querySelector('#mixSec .thumbs'); MIX.q.clear(); MIX.keys.clear(); MIX.hs = []; MIX.n = 0; clearInterval(MIX.timer); MIX.timer = null;
+}
+function mixCount() { const h = document.querySelector('#mixSec h3 small'); if (h) { const d = MIX.grid ? MIX.grid.querySelectorAll('.tcell.dupe').length : 0; h.textContent = `${MIX.n}장${d ? ` · 비슷한 ${d}장은 접어 둠 (+N 배지 누르면 펼침)` : ''} · 찾은 순서대로 섞음`; } }
+function foldInto(rep, d) { d.classList.add('dupe'); d.style.display = 'none'; rep._dups = (rep._dups || []).concat([d]); rep.after(d);
+  let b = rep.querySelector('.dups'); if (!b) { b = document.createElement('span'); b.className = 'dups'; rep.appendChild(b); b.onclick = e => { e.stopPropagation(); const open = !rep._open; rep._open = open; rep._dups.forEach(x => { x.style.display = open ? '' : 'none'; }); b.textContent = open ? '접기' : `+${rep._dups.length} 비슷`; }; }
+  b.textContent = rep._open ? '접기' : `+${rep._dups.length} 비슷`; if (rep._open) d.style.display = ''; }
+function mixAdd(c) {
+  if (!MIX.grid) return; const d = cell(c); if (d.style.display === 'none') return;
+  const ks = dupKeys(c), hit = ks.map(k => MIX.keys.get(k)).find(x => x && x.isConnected);
+  if (hit) { foldInto(hit, d); mixCount(); return; }
+  ks.forEach(k => MIX.keys.set(k, d)); MIX.grid.appendChild(d); MIX.n++; mixCount();
+  if (c.thumb && !c.video) dHash(c.thumb).then(h => { if (!h || !d.isConnected || d.classList.contains('dupe')) return; const m = MIX.hs.find(x => x.d !== d && x.d.isConnected && !x.d.classList.contains('dupe') && ham(x.h, h) <= 5);
+    if (m) { foldInto(m.d, d); MIX.n--; mixCount(); } else MIX.hs.push({ h, d }); });
+}
+function mixFeed(site, items) {
+  if (!items || !items.length) return; const q = MIX.q.get(site) || []; q.push(...items); MIX.q.set(site, q);
+  if (MIX.timer) return;
+  MIX.timer = setInterval(() => { const ks = [...MIX.q.keys()].filter(k => MIX.q.get(k).length); if (!ks.length) { clearInterval(MIX.timer); MIX.timer = null; return; }
+    for (let r = ks.length - 1; r > 0; r--) { const j = Math.floor(Math.random() * (r + 1)); [ks[r], ks[j]] = [ks[j], ks[r]]; } // 사이트 순서도 매번 섞음
+    for (const k of ks) mixAdd(MIX.q.get(k).shift()); }, 120);
+}
 async function go() {
   const ask = byId('ask').value.trim(), kind = byId('kind').value; let sites = SS.list().filter(s => s.on);
   if (!ask) return say('④ 에 무엇을 찾을지 적어 줘', 'err');
   if (!sites.length) { say('🤖 사이트를 안 골라서 AI가 어울리는 곳을 고르는 중…'); sites = (await HUNT.pickSites(ask, kind)).map(name => ({ name, on: true })); say('🤖 AI가 고른 사이트: ' + sites.map(s => s.name).join(', ')); }
   store('tf_simple_ask', ask); store('tf_simple_kind', kind);
-  const btn = byId('go'); btn.disabled = true; const out = byId('out'); out.innerHTML = ''; byId('detail').textContent = '';
+  const btn = byId('go'); btn.disabled = true; const out = byId('out'); mixStart(out); byId('detail').textContent = '';
   const lines = {}, upd = () => say(Object.values(lines).join('\n'));
   const dlog = m => { const d = byId('detail'); d.textContent += m + '\n'; };
-  const secs = sites.map(s => { const sec = document.createElement('div'); sec.className = 'sec'; sec.innerHTML = `<h3>${esc(s.name)} <small>찾는 중…</small></h3><div class="thumbs"></div>`; out.appendChild(sec); return sec; });
+  const secs = sites.map(s => { const sec = document.createElement('div'); sec.className = 'snote'; sec.innerHTML = `<b>${esc(s.name)}</b> <small>찾는 중…</small><div class="thumbs" hidden></div>`; byId('siteNotes').appendChild(sec); return sec; });
   let total = 0, i = 0;
   const worker = async () => { while (i < sites.length) { const k = i++, s = sites[k], sec = secs[k];
     lines[k] = `⏳ ${s.name}…`; upd();
     try {
       let items = await HUNT.find({ siteIn: s.name, ask, kind, N: 40, nsfw: true, log: m => dlog(m) });
       if (items.length > 1 && PREFS.mode() === 'rank' && HUNT.aiReady()) { lines[k] = `🤖 ${s.name}: ${items.length}개를 내 취향 순으로 고르는 중…`; upd(); items = await HUNT.rerank(items, ask); }
-      const grid = sec.querySelector('.thumbs'); items.forEach(c => grid.appendChild(cell(c))); total += items.length;
+      mixFeed(s.name, items); total += items.length;
       const wantB = byId('viaBrowser').checked || items.length < 3;
-      if (wantB && INBOX.ext) browseHunt(sec, s, items); else if (items.length < 3 && !INBOX.ext) extNeed(sec, s, items); else if (items.blocked) sec.insertBefore(blockedHint(items.blocked), grid);
-      sec.querySelector('small').textContent = items.length ? `${items.length}개` : '못 찾았어 (자세한 기록 참고)';
+      if (wantB && INBOX.ext) browseHunt(sec, s, items); else if (items.length < 3 && !INBOX.ext) extNeed(sec, s, items); else if (items.blocked) sec.insertBefore(blockedHint(items.blocked), sec.querySelector('.thumbs'));
+      sec.querySelector('small').textContent = items.length ? `${items.length}개` : items.blocked ? '막힘 — 네 브라우저로' : '못 찾았어 (자세한 기록 참고)';
       lines[k] = items.length ? `✓ ${s.name}: ${items.length}개` : INBOX.ext ? `🖐 ${s.name}: 여기선 0개 — 네 크롬 작은 창으로 직접 뒤지는 중…` : items.blocked ? `🚧 ${s.name}: 중계로는 막힌 사이트 — 아래 안내대로 네 브라우저로 열고 수집기로 모아 줘` : `✗ ${s.name}: 0개`;
-      if (items.blocked && !items.length) sec.querySelector('small').textContent = '막힘 — 네 브라우저로';
     } catch (e) { sec.querySelector('small').textContent = '실패'; lines[k] = `✗ ${s.name}: ${e.message}`; if (INBOX.ext) browseHunt(sec, s, { q: ask, tags: [] }); else extNeed(sec, s, { q: ask, tags: [] }); }
     upd(); } };
   await Promise.all([worker(), worker(), worker()]);
-  lines.z = !total && document.querySelector('.blocked') ? '→ 막힌 사이트는 🚧 안내를 따라 해 줘' : total ? `→ 모두 ${total}개 · 썸네일을 누르면 크게, 💾 저장, ↗ 원래 사이트` : (INBOX.ext ? '→ 서버로는 못 찾았어. 지금 네 크롬이 직접 뒤지는 중이야 — 조금만 기다려.' : '→ 서버로는 못 찾았어. 로그인이 필요하거나 막힌 사이트야. 아래 🖐 안내대로 수집기(크롬 도우미)를 깔면 네 크롬이 직접 찾아와.');
+  lines.z = !total && document.querySelector('.blocked') ? '→ 막힌 사이트는 🚧 안내를 따라 해 줘' : total ? `→ 모두 ${total}개 · 찾은 순서대로 섞어서, 비슷한 건 접어서 보여줘 · 썸네일을 누르면 크게, 💾 저장, ↗ 원래 사이트` : (INBOX.ext ? '→ 서버로는 못 찾았어. 지금 네 크롬이 직접 뒤지는 중이야 — 조금만 기다려.' : '→ 서버로는 못 찾았어. 로그인이 필요하거나 막힌 사이트야. 아래 🖐 안내대로 수집기(크롬 도우미)를 깔면 네 크롬이 직접 찾아와.');
   upd(); btn.disabled = false;
 }
 
