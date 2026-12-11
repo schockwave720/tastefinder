@@ -152,7 +152,9 @@ function extNeed(sec, s, info) {
 function paintHealth() { const e = byId('health'); if (!e) return; const ok = (t, g, msg) => `<span title="${esc(msg)}">${t} <b style="color:${g ? 'var(--a)' : '#fc6'}">${g ? '정상' : msg}</b></span>`;
   const relay = !!(store('tf_relay_tok') || (typeof VAULT !== 'undefined' && VAULT.keys && VAULT.keys.openrouter));
   e.innerHTML = [ok('🔑 AI', HUNT.aiReady(), '키 없음'), ok('🌐 웹 수집', relay, '금고 PIN 한 번 필요'), ok('🎨 NovelAI', !!getKey('novelai'), '키 없음'), ok('🧩 수집기', INBOX.ext && !/^1\.|^2\.0\./.test(INBOX.ver), INBOX.ext ? '옛 버전 — 새로 깔기' : '안 깔림')].join(''); }
-function paintExt() { paintHealth(); const e = byId('extState'); if (e) e.innerHTML = INBOX.ext ? `<span style="color:var(--a)">수집기 연결됨 v${esc(INBOX.ver)}</span>${/^1\./.test(INBOX.ver) ? ' · ⚠ 옛 버전이야 — 새 <a href="downloads/collector.zip" download>collector.zip</a>으로 바꿔 줘' : ''}` : '🧩 수집기(크롬 도우미)가 아직 안 깔렸어 — <a href="#" onclick="this.nextElementSibling.hidden=!this.nextElementSibling.hidden;return false">이게 뭐야? 설치법</a><div hidden class="muted" style="margin-top:4px">' + EXT_HELP + '</div>'; }
+let EXT_LAST = ''; function paintExt() { paintHealth(); const e = byId('extState'); if (!e) return; const old = INBOX.ext && /^1\.|^2\.0\./.test(INBOX.ver), st = INBOX.ext ? (old ? 'old' : 'ok') + INBOX.ver : 'none'; if (st === EXT_LAST) return; EXT_LAST = st;
+  const big = `<a class="bigdl" href="downloads/collector.zip" download>⬇ 수집기 받기 (collector.zip)</a>`;
+  e.innerHTML = INBOX.ext && !old ? `<span style="color:var(--a)">🧩 수집기 연결됨 v${esc(INBOX.ver)}</span>` : `<div style="margin-top:8px">${big} <span>${old ? '⚠ 수집기가 옛 버전이야 — 새로 받아서 바꿔 줘' : '🧩 수집기(크롬 도우미)가 아직 안 깔렸어'}</span><details style="margin-top:6px"><summary><b>설치법 보기 (1분)</b></summary><div class="muted" style="margin-top:4px">${EXT_HELP}</div></details></div>`; }
 
 // ---------- ⑤ 썸네일 ----------
 function cell(c) {
