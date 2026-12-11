@@ -49,3 +49,5 @@ function origCands(u) {
 }
 const promote = u => origCands(u)[0] || u;
 const refererFor = (img, page) => /pximg\.net/.test(img) ? 'https://www.pixiv.net/' : /twimg\.com/.test(img) ? 'https://x.com/' : /namu\.la/.test(img) ? 'https://arca.live/' : (() => { try { return new URL(page || img).origin + '/'; } catch (e) { return ''; } })();
+// 보여주기용 주소: 남의 사이트에서 부르면 막는 그림 서버 → 공개 거울. (pixiv: i.pximg.net → i.pixiv.re)
+const viewUrl = u => String(u || '').replace(/^https:\/\/i\.pximg\.net\//, 'https://i.pixiv.re/');

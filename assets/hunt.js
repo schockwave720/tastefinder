@@ -13,6 +13,7 @@ const HUNT = (() => {
   const ytId = u => (String(u || '').match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/) || [])[1] || '';
   const mk = (o) => { // 모든 결과를 같은 모양으로
     const x = { src: o.src || '?', url: safeUrl(o.url) || safeUrl(o.full) || safeUrl(o.thumb) || '#', thumb: safeUrl(o.thumb) || '', full: safeUrl(o.full) || '', video: safeUrl(o.video) || '', title: clipH(o.title, 220) || '(제목 없음)', text: clipH(o.text, 400), by: clipH(o.by, 40), extra: clipH(o.extra, 80), pop: +o.pop || 0, popText: o.popText || '', adult: !!o.adult };
+    { const pm = !x.thumb && !x.video && x.url.match(/pixiv\.net\/(?:\w+\/)?artworks\/(\d+)/); if (pm) { x.thumb = `https://pixiv.re/${pm[1]}.jpg`; x.full = x.thumb; } } // 썸네일 없는 pixiv 글 → 거울로 그림 붙이기
     if (!x.video) { const pc = origCands(x.full || x.thumb); if (pc.length) { x.orig = pc; if (!x.full) x.full = x.thumb; } } // 원본 후보 (저장·크게 보기에서 먼저 시도)
     const y = ytId(x.url) || ytId(x.video); if (y) { x.embed = 'https://www.youtube-nocookie.com/embed/' + y; if (!x.thumb) x.thumb = `https://i.ytimg.com/vi/${y}/hqdefault.jpg`; }
     x.kind = o.kind || (x.video || x.embed ? 'video' : isDoc(x.url) || isDoc(x.full) ? 'doc' : x.thumb || x.full ? 'image' : 'text');
@@ -119,6 +120,13 @@ const HUNT = (() => {
   A.danbooru = booru('Danbooru', 'danbooru.donmai.us', '/posts.json?limit=60&tags=', o => ({ url: 'https://danbooru.donmai.us/posts/' + o.id, thumb: o.preview_file_url, full: isVid(o.file_url) ? '' : o.large_file_url || o.file_url, video: isVid(o.file_url) ? o.file_url : '', title: o.tag_string_general, by: o.tag_string_artist, pop: o.score, popText: '★ ' + o.score }));
   A.yandere = booru('yande.re', 'yande.re', '/post.json?limit=60&tags=', o => ({ url: 'https://yande.re/post/show/' + o.id, thumb: o.preview_url, full: o.sample_url || o.file_url, title: o.tags, by: o.author, pop: o.score, popText: '★ ' + o.score }));
   A.konachan = booru('Konachan', 'konachan.com', '/post.json?limit=60&tags=', o => ({ url: 'https://konachan.com/post/show/' + o.id, thumb: o.preview_url, full: o.sample_url || o.file_url, title: o.tags, by: o.author, pop: o.score, popText: '★ ' + o.score }));
+  // pixiv: 공개 검색 JSON(로그인 없이 되는 만큼). 그림 서버(i.pximg.net)는 남의 사이트에서 부르면 막으니 보여줄 땐 i.pixiv.re 거울로.
+  A.pixiv = async (q, p) => { const site = { name: 'pixiv', url: 'https://www.pixiv.net/', via: 'relay', type: 'json', adult: true };
+    const r = await siteFetch(site, `https://www.pixiv.net/ajax/search/artworks/${enc(q)}?word=${enc(q)}&order=popular_d&mode=all&p=1&s_mode=s_tag&type=all&lang=ko`, ['pixiv.net', 'www.pixiv.net']);
+    let j; try { j = JSON.parse(r.text); } catch (e) { throw new Error('pixiv 응답을 못 읽었어'); }
+    if (j.error) throw new Error('pixiv: ' + (j.message || '거절'));
+    const arr = ((j.body || {}).illustManga || {}).data || [];
+    return arr.filter(x => x && x.id && x.url).map(x => mk({ src: 'pixiv', url: `https://www.pixiv.net/artworks/${x.id}`, thumb: x.url, title: x.title || x.alt, by: x.userName, text: (x.tags || []).slice(0, 8).join(' · '), pop: x.bookmarkCount || 0, adult: x.xRestrict > 0, extra: x.pageCount > 1 ? x.pageCount + '장' : '' })); };
   A.deviantart = async q => { const site = { name: 'DeviantArt', url: 'https://backend.deviantart.com/', via: 'auto', type: 'rss', adult: true };
     const r = await siteFetch(site, `https://backend.deviantart.com/rss.xml?type=deviation&q=${enc(q)}`, ['backend.deviantart.com', 'deviantart.com']);
     return parseFeed(r.text, r.finalUrl).map(x => mk({ src: 'DeviantArt', ...x, full: x.thumb })); };
@@ -152,7 +160,7 @@ const HUNT = (() => {
     { k: ['pexels', '펙셀스', '펙셀', '픽셀스'], host: 'pexels.com', tpl: 'https://www.pexels.com/search/{q}/' },
     { k: ['tumblr', '텀블러'], host: 'tumblr.com', tpl: 'https://www.tumblr.com/search/{q}' },
     { k: ['naver', '네이버', '네이버블로그'], host: 'naver.com', tpl: 'https://search.naver.com/search.naver?where=image&query={q}' },
-    { k: ['pixiv', '픽시브', '픽시', '픽브'], host: 'pixiv.net', tpl: 'https://www.pixiv.net/ajax/search/artworks/{q}?word={q}&order=popular_d&mode=all&p=1', note: '픽시브 그림 서버는 다른 곳에서 부르는 걸 막아서 썸네일이 깨질 수 있어 → 로그인한 탭에서 📥 수집기를 쓰는 게 확실해' }
+    { k: ['pixiv', '픽시브', '픽시', '픽브'], host: 'pixiv.net', run: A.pixiv, note: '로그인 안 한 공개 결과만 — 성인물·전체는 🖐 수집기(내 로그인)로' }
   ];
   const HUNT_X = A.x;
   // 🖐 내 브라우저(로그인)로 열 검색 주소 — 수집기 확장이 이 주소를 작은 창으로 열고 스크롤하며 모음
@@ -370,7 +378,7 @@ const LB = (() => {
     el.querySelector('.lb-cap').innerHTML = `<b>${esc(c.title)}</b>${c.by ? ' · ✍ ' + esc(c.by) : ''}${c.reason ? '<br>💬 ' + esc(c.reason) : ''}${c.text && c.text !== c.title ? '<br>' + esc(String(c.text).slice(0, 400)) : ''}`;
     if (c.embed) st.innerHTML = `<iframe src="${esc(c.embed)}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     else if (c.video) { const v = document.createElement('video'); v.controls = true; v.autoplay = true; v.loop = true; v.playsInline = true; v.src = c.video; if (c.thumb) v.poster = c.thumb; st.appendChild(v); }
-    else if (c.full || c.thumb || c.thumbData) { const im = new Image(); im.referrerPolicy = 'no-referrer'; im.alt = c.title || ''; const chain = [...new Set([...(c.orig || []), c.full, c.thumb, c.thumbData].filter(Boolean))]; let k = 0; let viaExt = false; im.onerror = () => { if (++k < chain.length) im.src = chain[k]; else if (INBOX.ext && !viaExt) { viaExt = true; res.textContent = '사이트가 막아서 수집기로 원본 불러오는 중…'; extFetch(chain[0], refererFor(chain[0], c.url)).then(r => { if (list[i] === c) { k = 0; chain.unshift(r.data); im.src = r.data; } }, () => { res.textContent = '그림을 못 불러왔어 — ↗ 원래 사이트로'; }); } else res.textContent = '그림을 못 불러왔어 — ↗ 원래 사이트로'; }; im.onload = () => { const big = Math.max(im.naturalWidth, im.naturalHeight), isT = im.src === c.thumb && chain.length > 1 && chain[0] !== c.thumb, isD = im.src === c.thumbData, isX = im.src.startsWith('data:') && !isD; res.innerHTML = `${im.naturalWidth} × ${im.naturalHeight}` + (isX ? ' · <span style="color:#7d7">원본 (수집기로 받아옴)</span>' : isD ? ' · 수집기 작은 사본' : isT || big < 700 ? ' · <span style="color:#fc6">작은 크기 (원본은 막혀서 못 보여 줌 — 💾 저장이 수집기로 원본을 다시 시도해)</span>' : ' · <span style="color:#7d7">원본급</span>'); }; im.src = chain[0]; st.appendChild(im); }
+    else if (c.full || c.thumb || c.thumbData) { const im = new Image(); im.referrerPolicy = 'no-referrer'; im.alt = c.title || ''; const chain = [...new Set([...(c.orig || []), c.full, c.thumb].filter(Boolean).flatMap(u => [viewUrl(u), u]).concat(c.thumbData ? [c.thumbData] : []))]; let k = 0; let viaExt = false; im.onerror = () => { if (++k < chain.length) im.src = chain[k]; else if (INBOX.ext && !viaExt) { viaExt = true; res.textContent = '사이트가 막아서 수집기로 원본 불러오는 중…'; extFetch(chain[0], refererFor(chain[0], c.url)).then(r => { if (list[i] === c) { k = 0; chain.unshift(r.data); im.src = r.data; } }, () => { res.textContent = '그림을 못 불러왔어 — ↗ 원래 사이트로'; }); } else res.textContent = '그림을 못 불러왔어 — ↗ 원래 사이트로'; }; im.onload = () => { const big = Math.max(im.naturalWidth, im.naturalHeight), isT = im.src === c.thumb && chain.length > 1 && chain[0] !== c.thumb, isD = im.src === c.thumbData, isX = im.src.startsWith('data:') && !isD; res.innerHTML = `${im.naturalWidth} × ${im.naturalHeight}` + (isX ? ' · <span style="color:#7d7">원본 (수집기로 받아옴)</span>' : isD ? ' · 수집기 작은 사본' : isT || big < 700 ? ' · <span style="color:#fc6">작은 크기 (원본은 막혀서 못 보여 줌 — 💾 저장이 수집기로 원본을 다시 시도해)</span>' : ' · <span style="color:#7d7">원본급</span>'); }; im.src = chain[0]; st.appendChild(im); }
     else st.innerHTML = `<div class="lb-text">📝 ${esc(c.title)}<p>${esc(c.text || '')}</p><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">원문 열기 ↗</a></div>`;
     el.querySelector('.lb-save').style.display = mediaUrl(c) || c.kind === 'doc' ? '' : 'none'; el.querySelector('.lb-gen').style.display = typeof NAI !== 'undefined' && (c.full || c.thumb || c.thumbData) ? '' : 'none';
     for (const d of [-1, 1]) { const n = list[i + d]; if (n && (n.full || n.thumb) && !n.video) { const pre = new Image(); pre.referrerPolicy = 'no-referrer'; pre.src = n.full || n.thumb; } }
@@ -380,13 +388,13 @@ const LB = (() => {
   function go(d) { const n = i + d; if (n < 0 || n >= list.length) return; i = n; paint(); }
   const dl = (b, c, u, ct) => { const a = document.createElement('a'), ou = typeof b === 'string' ? b : URL.createObjectURL(b); a.href = ou; a.download = nameOf(c, u, ct); document.body.appendChild(a); a.click(); a.remove(); if (typeof b !== 'string') setTimeout(() => URL.revokeObjectURL(ou), 8000); };
   async function save() {
-    const c = list[i], btn = el.querySelector('.lb-save'), big = [...new Set([c.kind === 'doc' ? c.url : '', c.video && !c.embed ? c.video : '', ...(c.orig || []), c.full].filter(Boolean))], tries = [...new Set([...big, c.thumb].filter(Boolean))];
+    const c = list[i], btn = el.querySelector('.lb-save'), big = [...new Set([c.kind === 'doc' ? c.url : '', c.video && !c.embed ? c.video : '', ...(c.orig || []).flatMap(u => [viewUrl(u), u]), c.full ? viewUrl(c.full) : '', c.full].filter(Boolean))], tries = [...new Set([...big, c.thumb].filter(Boolean))];
     const done = (msg, ms = 3000) => { btn.textContent = msg; btn.disabled = false; setTimeout(() => { btn.textContent = '💾 저장'; }, ms); };
     btn.disabled = true; btn.textContent = '💾 원본 받는 중…'; const why = [];
     // ① 직접 (사이트가 허락하면 가장 빠름)
     for (const u of big) { try { const r = await fetch(u, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (!r.ok) throw new Error(r.status); const b = await r.blob(); if (b.size < 200 || /html/.test(b.type)) throw new Error('빈 파일'); dl(b, c, u, b.type); return done(`✓ 원본 저장 (${(b.size / 1e6).toFixed(1)}MB)`); } catch (e) { why.push('직접'); } }
     // ② 수집기 (네 크롬 + 네 로그인 + 그 사이트 Referer) — 핫링크·CORS 막힌 원본도 대개 됨
-    if (INBOX.ext) { btn.textContent = '💾 수집기로 원본 받는 중…'; for (const u of big.length ? big : tries) { try { const r = await extFetch(u, refererFor(u, c.url)); dl(r.data, c, u, r.ct); return done(`✓ 원본 저장 · 수집기 (${(r.size / 1e6).toFixed(1)}MB)`); } catch (e) { why.push('수집기: ' + e.message); if (/옛 버전/.test(e.message)) break; } } }
+    if (INBOX.ext) { btn.textContent = '💾 수집기로 원본 받는 중…'; for (const u of (big.length ? big : tries).filter(u => !/pixiv\.re/.test(u))) { try { const r = await extFetch(u, refererFor(u, c.url)); dl(r.data, c, u, r.ct); return done(`✓ 원본 저장 · 수집기 (${(r.size / 1e6).toFixed(1)}MB)`); } catch (e) { why.push('수집기: ' + e.message); if (/옛 버전/.test(e.message)) break; } } }
     // ③ 썸네일이라도
     if (c.thumb && !big.includes(c.thumb)) { try { const r = await fetch(c.thumb, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (!r.ok) throw 0; const b = await r.blob(); if (b.size < 200) throw 0; dl(b, c, c.thumb, b.type); return done('✓ 저장했는데 썸네일 크기야 — 원본은 사이트가 막음' + (INBOX.ext ? '' : ' (수집기 깔면 원본 가능)'), 6000); } catch (e) { } }
     if (c.thumbData) { dl(c.thumbData, c, c.thumbData, 'image/jpeg'); return done('✓ 작은 사본만 저장 — 원본은 사이트가 막음', 6000); }
