@@ -118,11 +118,12 @@ function paintInbox2(scroll) {
 const JOBS = {}; let HQ = Promise.resolve();
 function browseHunt(sec, s, info) {
   const url = HUNT.browseUrl(s.name, info.q, info.tags, info.host, info.tpl); if (!url) return;
-  const ex = byId('explore').checked, pages = +byId('explorePages').value || 12, secs = ex ? 8 : (+byId('browseSecs').value || 15);
+  const canEx = !/^1\.|^2\.[01]\./.test(INBOX.ver), ex = byId('explore').checked && canEx, pages = +byId('explorePages').value || 12, secs = ex ? 8 : (+byId('browseSecs').value || 15);
   const words = [...new Set([...(info.tags || []), ...String(info.q || '').split(/[\s,·]+/), ...String(byId('ask').value || '').split(/[\s,·]+/)].map(w => String(w).trim().toLowerCase()).filter(w => w.length >= 2))].slice(0, 30);
   const job = 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), note = document.createElement('div'); note.className = 'bnote muted';
   note.innerHTML = `${ex ? '🧭' : '🖐'} 대기 중 — 네 브라우저로 <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url.replace(/^https:\/\//, '').slice(0, 70))}</a> 부터 ${ex ? '돌아다녀 볼게' : '열어 볼게'}`;
   sec.insertBefore(note, sec.querySelector('.thumbs'));
+  if (byId('explore').checked && !canEx) { const w = document.createElement('div'); w.className = 'bnote'; w.style.color = '#fc6'; w.textContent = `⚠ 네 수집기는 v${INBOX.ver}라 🧭 탐험을 몰라 — 이번엔 검색 한 페이지만 뒤질게. 탐험은 2.2.0 이상 필요.`; sec.insertBefore(w, note); }
   const J = JOBS[job] = { sec, note, name: s.name, seen: new Set(), n: 0, ex, ask: byId('ask').value.trim(), cut: 0 };
   HQ = HQ.then(() => new Promise(res => { // 한 번에 한 사이트씩 (창이 여러 개 뜨지 않게)
     J.done = res; note.innerHTML = ex ? `🧭 네 브라우저 작은 창에서 <b>${esc(s.name)}</b> 안을 돌아다니는 중… (최대 ${pages}쪽)` : `🖐 네 브라우저 작은 창에서 <b>${esc(s.name)}</b> 뒤지는 중… (${secs}초 스크롤)`;
@@ -165,7 +166,7 @@ function paintHealth() { const e = byId('health'); if (!e) return; const ok = (t
   e.innerHTML = [ok('🔑 AI', HUNT.aiReady(), '키 없음'), ok('🌐 웹 수집', relay, '금고 PIN 한 번 필요'), ok('🎨 NovelAI', !!getKey('novelai'), '키 없음'), ok('🧩 수집기', INBOX.ext && !/^1\.|^2\.[01]\./.test(INBOX.ver), INBOX.ext ? '옛 버전 — 새로 깔기' : '안 깔림')].join(''); }
 let EXT_LAST = ''; function paintExt() { paintHealth(); const e = byId('extState'); if (!e) return; const old = INBOX.ext && /^1\.|^2\.[01]\./.test(INBOX.ver), st = INBOX.ext ? (old ? 'old' : 'ok') + INBOX.ver : 'none'; if (st === EXT_LAST) return; EXT_LAST = st;
   const big = `<a class="bigdl" href="downloads/collector.zip" download>⬇ 수집기 받기 (collector.zip)</a>`;
-  e.innerHTML = INBOX.ext && !old ? `<span style="color:var(--a)">🧩 수집기 연결됨 v${esc(INBOX.ver)}</span>` : `<div style="margin-top:8px">${big} <span>${old ? '⚠ 수집기가 옛 버전이야 — 새로 받아서 바꿔 줘' : '🧩 수집기(크롬 도우미)가 아직 안 깔렸어'}</span><details style="margin-top:6px"><summary><b>설치법 보기 (1분)</b></summary><div class="muted" style="margin-top:4px">${EXT_HELP}</div></details></div>`; }
+  e.innerHTML = INBOX.ext && !old ? `<span style="color:var(--a)">🧩 수집기 연결됨 v${esc(INBOX.ver)}</span>` : `<div style="margin-top:8px">${big} <span>${old ? `⚠ 네 크롬의 수집기는 <b>v${esc(INBOX.ver)}</b>, 필요한 건 <b>v2.2.0</b>. 바꾸는 법: ① 초록 버튼으로 새 zip 받기 ② <b>새로</b> 압축 풀기 ③ chrome://extensions 에서 옛 "그림발굴 수집기" <b>삭제</b> ④ "압축해제된 확장 프로그램 로드" → 방금 푼 <b>새 폴더</b> ⑤ 이 탭 F5. (↻ 새로고침만 누르면 옛 폴더를 다시 읽어서 안 바뀌어)` : '🧩 수집기(크롬 도우미)가 아직 안 깔렸어'}</span><details style="margin-top:6px"><summary><b>설치법 보기 (1분)</b></summary><div class="muted" style="margin-top:4px">${EXT_HELP}</div></details></div>`; }
 
 // ---------- ⑤ 썸네일 ----------
 function cell(c) {

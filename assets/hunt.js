@@ -13,7 +13,7 @@ const HUNT = (() => {
   const ytId = u => (String(u || '').match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/) || [])[1] || '';
   const mk = (o) => { // 모든 결과를 같은 모양으로
     const x = { src: o.src || '?', url: safeUrl(o.url) || safeUrl(o.full) || safeUrl(o.thumb) || '#', thumb: safeUrl(o.thumb) || '', full: safeUrl(o.full) || '', video: safeUrl(o.video) || '', title: clipH(o.title, 220) || '(제목 없음)', text: clipH(o.text, 400), by: clipH(o.by, 40), extra: clipH(o.extra, 80), pop: +o.pop || 0, popText: o.popText || '', adult: !!o.adult };
-    { const pm = !x.thumb && !x.video && x.url.match(/pixiv\.net\/(?:\w+\/)?artworks\/(\d+)/); if (pm) { x.thumb = `https://pixiv.re/${pm[1]}.jpg`; x.full = x.thumb; } } // 썸네일 없는 pixiv 글 → 거울로 그림 붙이기
+    { const pm = !x.thumb && !x.video && x.url.match(/pixiv\.net\/(?:\w+\/)?artworks\/(\d+)/); if (pm) { x.thumb = `https://pixiv.re/${pm[1]}.jpg`; x.full = `https://pixiv.re/${pm[1]}-1.jpg`; /* 여러 장짜리는 -1 */ } } // 썸네일 없는 pixiv 글 → 거울로 그림 붙이기
     if (!x.video) { const pc = origCands(x.full || x.thumb); if (pc.length) { x.orig = pc; if (!x.full) x.full = x.thumb; } } // 원본 후보 (저장·크게 보기에서 먼저 시도)
     const y = ytId(x.url) || ytId(x.video); if (y) { x.embed = 'https://www.youtube-nocookie.com/embed/' + y; if (!x.thumb) x.thumb = `https://i.ytimg.com/vi/${y}/hqdefault.jpg`; }
     x.kind = o.kind || (x.video || x.embed ? 'video' : isDoc(x.url) || isDoc(x.full) ? 'doc' : x.thumb || x.full ? 'image' : 'text');
@@ -122,7 +122,14 @@ const HUNT = (() => {
   A.konachan = booru('Konachan', 'konachan.com', '/post.json?limit=60&tags=', o => ({ url: 'https://konachan.com/post/show/' + o.id, thumb: o.preview_url, full: o.sample_url || o.file_url, title: o.tags, by: o.author, pop: o.score, popText: '★ ' + o.score }));
   // pixiv: 공개 검색 JSON(로그인 없이 되는 만큼). 그림 서버(i.pximg.net)는 남의 사이트에서 부르면 막으니 보여줄 땐 i.pixiv.re 거울로.
   A.pixiv = async (q, p) => { const site = { name: 'pixiv', url: 'https://www.pixiv.net/', via: 'relay', type: 'json', adult: true };
-    const r = await siteFetch(site, `https://www.pixiv.net/ajax/search/artworks/${enc(q)}?word=${enc(q)}&order=popular_d&mode=all&p=1&s_mode=s_tag&type=all&lang=ko`, ['pixiv.net', 'www.pixiv.net']);
+    let r; try { r = await siteFetch(site, `https://www.pixiv.net/ajax/search/artworks/${enc(q)}?word=${enc(q)}&order=popular_d&mode=all&p=1&s_mode=s_tag&type=all&lang=ko`, ['pixiv.net', 'www.pixiv.net']); }
+    catch (e) { // pixiv가 중계 서버를 막음(403) → 검색엔진으로 pixiv 작품 주소만 찾고, 그림은 i.pixiv.re 거울로 붙인다
+      hlog(`  pixiv 직접은 막힘 (${e.message}) → 검색엔진으로 pixiv 작품 찾는 중`);
+      let urls = []; try { urls = await ddg('pixiv.net', q + ' pixiv'); } catch (e2) { hlog('  🦆 ' + e2.message, 'err'); }
+      if (urls.filter(u => /artworks\/\d+/.test(u)).length < 3 && searchers().length) { try { const it = await aiWeb('pixiv.net', { queries: [q], kind: 'image' }, { ...p, ask: p.ask || q }); urls = urls.concat(it.map(x => x.url)); } catch (e3) { } }
+      const ids = [...new Set(urls.map(u => (u.match(/pixiv\.net\/(?:\w+\/)?artworks\/(\d+)/) || [])[1]).filter(Boolean))];
+      if (!ids.length) throw e;
+      return ids.slice(0, 40).map(id => mk({ src: 'pixiv', url: `https://www.pixiv.net/artworks/${id}`, title: 'pixiv ' + id, adult: true })); }
     let j; try { j = JSON.parse(r.text); } catch (e) { throw new Error('pixiv 응답을 못 읽었어'); }
     if (j.error) throw new Error('pixiv: ' + (j.message || '거절'));
     const arr = ((j.body || {}).illustManga || {}).data || [];
