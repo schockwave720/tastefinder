@@ -60,8 +60,9 @@ chrome.runtime.onMessage.addListener((msg, sender, send) => {
 // 내 브라우저의 로그인(쿠키)이 그대로 쓰임. 비밀번호·쿠키는 읽지도 저장하지도 않음. 0개면(로그인 필요 등) 창을 앞으로 띄워서 내가 보게 함.
 const waitLoad = (tabId, ms) => new Promise(res => { let done = false; const fin = () => { if (!done) { done = true; chrome.tabs.onUpdated.removeListener(on); res(); } };
   const on = (id, info) => { if (id === tabId && info.status === 'complete') setTimeout(fin, 1500); }; chrome.tabs.onUpdated.addListener(on); setTimeout(fin, ms); });
+const openWin = async url => { try { return await chrome.windows.create({ url, focused: false, type: 'normal', width: 1100, height: 900, left: 40, top: 40 }); } catch (e) { return chrome.windows.create({ url, focused: false, type: 'normal' }); } }; // 화면이 작으면 크기 지정 없이
 async function hunt(url, seconds, job) {
-  const w = await chrome.windows.create({ url, focused: false, type: 'normal', width: 1100, height: 900, left: 40, top: 40 });
+  const w = await openWin(url);
   const tab = w.tabs[0]; await waitLoad(tab.id, 30000);
   let r = {};
   try {
@@ -84,3 +85,36 @@ async function fetchImg(url, ref) {
   return { data: 'data:' + ct.split(';')[0] + ';base64,' + b64(new Uint8Array(await b.arrayBuffer())), ct, size: b.size };
 }
 chrome.runtime.onMessage.addListener((msg, sender, send) => { if (msg && msg.cmd === 'fetchImg') { fetchImg(String(msg.url), String(msg.ref || '')).then(send, e => send({ error: String(e.message || e) })); return true; } });
+
+// 🧭 탐험: 시작 주소에서 출발해 같은 사이트 안의 카테고리·채널·태그·게시판·글을 옮겨 다니며 그림을 모은다.
+// 어디로 갈지는 "찾는 말"과 링크 글자/주소가 얼마나 맞는지 + 목록형 페이지 가산점으로 고른다(위쪽 몇 개 중 하나를 무작위 → 이리저리 돌아다님).
+// 같은 사이트만, 쪽수·시간 제한, 쪽 사이 1.5~3초 쉼. 내 로그인 그대로, 비밀번호·쿠키는 안 읽음.
+const siteOf = h => { const p = h.replace(/^www\./, '').split('.'); return p.length > 2 && /^(co|or|ne|go|ac|com|net|org)$/.test(p[p.length - 2]) ? p.slice(-3).join('.') : p.slice(-2).join('.'); };
+async function toApp(m) { const tabs = await chrome.tabs.query({ url: APP_URLS }); for (const t of tabs) { try { await chrome.tabs.sendMessage(t.id, m); } catch (e) { } } }
+async function explore(url, o, job) {
+  const pages = Math.min(30, Math.max(2, +o.pages || 10)), secs = Math.min(30, Math.max(4, +o.seconds || 8)), words = (o.words || []).map(w => String(w).toLowerCase()).filter(w => w.length >= 2).slice(0, 30);
+  const site = siteOf(new URL(url).hostname), end = Date.now() + Math.min(900, pages * (secs + 20)) * 1000;
+  const w = await openWin(url); const tab = w.tabs[0];
+  const seen = new Set(), queue = new Map(); let total = 0, step = 0, cur = url, err = '';
+  const score = l => { const t = (l.text + ' ' + decodeURIComponent(l.href)).toLowerCase(); let s = 0; for (const k of words) if (t.includes(k)) s += 3;
+    if (/tag|tags|category|categories|genre|board|\/b\/|channel|ranking|rank|popular|best|hot|trend|collection|gallery|search|keyword|explore|discover|list/i.test(l.href)) s += 2;
+    if (l.nav) s += 1; if (l.img) s += 1; if (/artworks?\/|\/post\/|\/posts\/|\/p\/|\/status\/|\/view\/|\/\d{5,}/.test(l.href)) s += 0.5; if (l.href.length > 220) s -= 2; return s + Math.random(); };
+  try {
+    while (step < pages && Date.now() < end) {
+      await waitLoad(tab.id, 25000); seen.add(cur.split('#')[0]); step++;
+      try { await chrome.tabs.sendMessage(tab.id, { cmd: 'ping' }); } catch (e) { try { await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['collect.js'] }); } catch (e2) { } }
+      let r = {}; try { r = await chrome.tabs.sendMessage(tab.id, { cmd: 'scrollCollect', seconds: secs, job }) || {}; } catch (e) { err = String(e.message || e); }
+      total += r.n || 0;
+      let L = {}; try { L = await chrome.tabs.sendMessage(tab.id, { cmd: 'links' }) || {}; } catch (e) { }
+      for (const l of L.links || []) { let h; try { h = new URL(l.href); } catch (e) { continue; } const k = l.href.split('#')[0]; if (siteOf(h.hostname) !== site || seen.has(k)) continue; const sc = score(l); if (!queue.has(k) || queue.get(k).s < sc) queue.set(k, { s: sc, text: l.text }); }
+      await toApp({ cmd: 'exploreStep', job, step, pages, url: cur, title: L.title || '', n: r.n || 0, total });
+      const top = [...queue.entries()].filter(([k]) => !seen.has(k)).sort((a, b) => b[1].s - a[1].s).slice(0, 4); if (!top.length) break;
+      const near = top.filter(x => x[1].s >= top[0][1].s - 1.5); const [next] = near[Math.floor(Math.random() * Math.min(near.length, 3))]; // 비슷하게 좋은 것들 중에서만 무작위 queue.delete(next); cur = next;
+      await new Promise(res => setTimeout(res, 1500 + Math.random() * 1500));
+      await chrome.tabs.update(tab.id, { url: next });
+    }
+  } catch (e) { err = String(e.message || e); }
+  if (total > 0) { try { await chrome.windows.remove(w.id); } catch (e) { } } else { try { await chrome.windows.update(w.id, { focused: true }); } catch (e) { } }
+  return { n: total, pages: step, error: total ? '' : err, leftOpen: !total, url };
+}
+chrome.runtime.onMessage.addListener((msg, sender, send) => { if (msg && msg.cmd === 'explore') { explore(msg.url, msg.opts || {}, msg.job).then(send, e => send({ error: String(e) })); return true; } });

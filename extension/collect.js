@@ -102,6 +102,14 @@
     if (msg.cmd === 'collectAll') { send(scan(true)).then(r => send2({ ...r, site: A ? A.name : HOST })); return true; }
     if (msg.cmd === 'scrollCollect') { JOB = msg.job || ''; scrollCollect(msg.seconds || 20).then(r => send2({ ...r, site: A ? A.name : HOST })); return true; }
     if (msg.cmd === 'stop') { stop = true; send2({ ok: true }); }
+    if (msg.cmd === 'links') { // 🧭 탐험용: 이 페이지의 같은 사이트 링크 + 글자
+      const out = new Map(), SKIP = /(logout|log-out|signout|sign-out|login|signin|signup|register|join|setting|account|password|privacy|terms|policy|help|support|contact|about|cart|checkout|purchase|premium|upload|delete|report|block|mute|ads?\b|advert|javascript:|mailto:|#$)/i;
+      for (const a of qa(document, 'a[href]')) { const h = abs(a.getAttribute('href')); if (!h || out.has(h)) continue; let u; try { u = new URL(h); } catch (e) { continue; }
+        if (SKIP.test(h) || /\.(zip|rar|7z|exe|dmg|apk|pdf|mp3|mp4|jpe?g|png|gif|webp)(\?|$)/i.test(u.pathname)) continue;
+        const t = clip([a.textContent, a.title, a.getAttribute('aria-label'), (q1(a, 'img') || {}).alt].filter(Boolean).join(' '), 120);
+        const nav = !!a.closest('nav, header, [role=navigation], [class*=menu], [class*=category], [class*=tab], [class*=gnb], [class*=lnb], aside');
+        out.set(h, { href: h, text: t, nav, img: !!q1(a, 'img') }); if (out.size >= 500) break; }
+      send2({ links: [...out.values()], title: document.title }); return true; }
     if (msg.cmd === 'ping') send2({ ok: true, host: HOST, adapter: A ? A.name : null });
   });
   // 자동 수집: 이 사이트를 켜 둔 경우, 스크롤·DOM 변화 때마다 새 항목만

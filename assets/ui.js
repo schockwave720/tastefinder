@@ -118,21 +118,32 @@ function paintInbox2(scroll) {
 const JOBS = {}; let HQ = Promise.resolve();
 function browseHunt(sec, s, info) {
   const url = HUNT.browseUrl(s.name, info.q, info.tags, info.host, info.tpl); if (!url) return;
+  const ex = byId('explore').checked, pages = +byId('explorePages').value || 12, secs = ex ? 8 : (+byId('browseSecs').value || 15);
+  const words = [...new Set([...(info.tags || []), ...String(info.q || '').split(/[\s,·]+/), ...String(byId('ask').value || '').split(/[\s,·]+/)].map(w => String(w).trim().toLowerCase()).filter(w => w.length >= 2))].slice(0, 30);
   const job = 'j' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), note = document.createElement('div'); note.className = 'bnote muted';
-  note.innerHTML = `🖐 대기 중 — 네 브라우저로 <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url.replace(/^https:\/\//, '').slice(0, 70))}</a> 를 열어 볼게`;
+  note.innerHTML = `${ex ? '🧭' : '🖐'} 대기 중 — 네 브라우저로 <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url.replace(/^https:\/\//, '').slice(0, 70))}</a> 부터 ${ex ? '돌아다녀 볼게' : '열어 볼게'}`;
   sec.insertBefore(note, sec.querySelector('.thumbs'));
-  const J = JOBS[job] = { sec, note, name: s.name, seen: new Set(), n: 0 };
+  const J = JOBS[job] = { sec, note, name: s.name, seen: new Set(), n: 0, ex, ask: byId('ask').value.trim(), cut: 0 };
   HQ = HQ.then(() => new Promise(res => { // 한 번에 한 사이트씩 (창이 여러 개 뜨지 않게)
-    const secs = +byId('browseSecs').value || 15; J.done = res; note.innerHTML = `🖐 네 브라우저 작은 창에서 <b>${esc(s.name)}</b> 뒤지는 중… (${secs}초 스크롤)`;
-    window.postMessage({ tf: 'app', type: 'hunt', url, seconds: secs, job }, location.origin);
-    setTimeout(() => { if (J.done) { J.done = null; res(); note.textContent = '🖐 수집기 응답이 없어 — 확장프로그램을 새로 고치고(chrome://extensions ↻) 이 탭도 새로고침해 줘'; } }, (secs + 70) * 1000);
+    J.done = res; note.innerHTML = ex ? `🧭 네 브라우저 작은 창에서 <b>${esc(s.name)}</b> 안을 돌아다니는 중… (최대 ${pages}쪽)` : `🖐 네 브라우저 작은 창에서 <b>${esc(s.name)}</b> 뒤지는 중… (${secs}초 스크롤)`;
+    window.postMessage(ex ? { tf: 'app', type: 'explore', url, pages, seconds: secs, words, job } : { tf: 'app', type: 'hunt', url, seconds: secs, job }, location.origin);
+    const wait = ex ? Math.min(900, pages * (secs + 20)) + 90 : secs + 70;
+    setTimeout(() => { if (J.done) { J.done = null; res(); note.textContent = '🖐 수집기 응답이 없어 — 확장프로그램을 새로 고치고(chrome://extensions ↻) 이 탭도 새로고침해 줘'; } }, wait * 1000);
   }));
 }
-window.onCollect = (items, job) => { const J = JOBS[job]; if (!J) return; const fresh = [];
-  for (const c of items) { if (J.seen.has(c.id)) continue; J.seen.add(c.id); c.src = '🖐 ' + c.src; fresh.push(c); }
-  J.n += fresh.length; mixFeed('🖐' + J.name, fresh); J.note.innerHTML = `🖐 네 브라우저에서 +${J.n}개 모았어`; J.sec.querySelector('small').textContent = `+🖐 ${J.n}개`; };
+window.onExploreStep = d => { const J = JOBS[d.job]; if (!J) return; J.note.innerHTML = `🧭 ${d.step}/${d.pages}쪽 · <a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${esc(clipT(d.title || d.url, 50))}</a> 에서 ${d.n}개 · 지금까지 ${J.n}장 골라 담음${J.cut ? ` (지시와 안 맞는 ${J.cut}장은 버림)` : ''}`; };
+const clipT = (t, n) => { t = String(t || ''); return t.length > n ? t.slice(0, n) + '…' : t; };
+// 탐험으로 모은 건 양이 많으니, AI가 있으면 지시에 맞는지 채점해서 3점 이하는 버린다.
+async function judge(J, items) {
+  if (!J.ex || items.length < 2 || !HUNT.aiReady() || PREFS.mode() === 'off') return items;
+  try { const r = await HUNT.rerank(items.map(c => ({ ...c, kind: c.kind || 'image' })), J.ask); const keep = r.filter(c => c.score == null || c.score > 3); J.cut += r.length - keep.length; return keep.sort((a, b) => (b.score ?? 5) - (a.score ?? 5)); } catch (e) { return items; }
+}
+window.onCollect = async (items, job) => { const J = JOBS[job]; if (!J) return; let fresh = [];
+  for (const c of items) { if (J.seen.has(c.id)) continue; J.seen.add(c.id); c.src = (J.ex ? '🧭 ' : '🖐 ') + c.src; fresh.push(c); }
+  fresh = await judge(J, fresh); J.n += fresh.length; mixFeed((J.ex ? '🧭' : '🖐') + J.name, fresh);
+  if (!J.ex) J.note.innerHTML = `🖐 네 브라우저에서 +${J.n}개 모았어`; J.sec.querySelector('small').textContent = `+${J.ex ? '🧭' : '🖐'} ${J.n}개`; };
 window.onHuntDone = d => { const J = JOBS[d.job]; if (!J) return; const done = J.done; J.done = null; if (done) done();
-  J.note.innerHTML = d.error ? `🖐 실패: ${esc(d.error)}` : J.n ? `🖐 네 브라우저(내 로그인)에서 ${J.n}개 모았어` : `🖐 그 창에서 그림을 못 찾았어 — 창을 앞에 열어 뒀어. 로그인이 필요하면 거기서 로그인(“로그인 상태 유지” 체크)하고 다시 🔍 눌러 — 다음부턴 기억돼. 한국에서 막힌 사이트면 VPN을 켜고.`; };
+  J.note.innerHTML = d.error && !J.n ? `🖐 실패: ${esc(d.error)}` : J.ex && J.n ? `🧭 ${d.pages || ''}쪽 돌아다니며 ${J.n}장 골라 담았어${J.cut ? ` (안 맞는 ${J.cut}장 버림)` : ''}` : J.n ? `🖐 네 브라우저(내 로그인)에서 ${J.n}개 모았어` : `🖐 그 창에서 그림을 못 찾았어 — 창을 앞에 열어 뒀어. 로그인이 필요하면 거기서 로그인(“로그인 상태 유지” 체크)하고 다시 🔍 눌러 — 다음부턴 기억돼. 한국에서 막힌 사이트면 VPN을 켜고.`; };
 // 수집기가 뭔지 + 설치법 (전문용어 없이)
 const EXT_HELP = `<b>수집기</b> = 크롬에 붙이는 작은 도우미야. 로그인이 필요하거나 한국에서 막힌 사이트를 <b>네 크롬이 직접</b> 열어서(네 로그인 그대로) 그림을 모아 여기로 보내 줘. 원본 저장도 이게 해. 비밀번호는 안 건드려.
   <br><b>⚠ 컴퓨터(윈도우·맥)의 크롬이나 엣지에서만 돼.</b> 휴대폰·아이패드·사파리는 안 돼.
@@ -151,8 +162,8 @@ function extNeed(sec, s, info) {
 }
 function paintHealth() { const e = byId('health'); if (!e) return; const ok = (t, g, msg) => `<span title="${esc(msg)}">${t} <b style="color:${g ? 'var(--a)' : '#fc6'}">${g ? '정상' : msg}</b></span>`;
   const relay = !!(store('tf_relay_tok') || (typeof VAULT !== 'undefined' && VAULT.keys && VAULT.keys.openrouter));
-  e.innerHTML = [ok('🔑 AI', HUNT.aiReady(), '키 없음'), ok('🌐 웹 수집', relay, '금고 PIN 한 번 필요'), ok('🎨 NovelAI', !!getKey('novelai'), '키 없음'), ok('🧩 수집기', INBOX.ext && !/^1\.|^2\.0\./.test(INBOX.ver), INBOX.ext ? '옛 버전 — 새로 깔기' : '안 깔림')].join(''); }
-let EXT_LAST = ''; function paintExt() { paintHealth(); const e = byId('extState'); if (!e) return; const old = INBOX.ext && /^1\.|^2\.0\./.test(INBOX.ver), st = INBOX.ext ? (old ? 'old' : 'ok') + INBOX.ver : 'none'; if (st === EXT_LAST) return; EXT_LAST = st;
+  e.innerHTML = [ok('🔑 AI', HUNT.aiReady(), '키 없음'), ok('🌐 웹 수집', relay, '금고 PIN 한 번 필요'), ok('🎨 NovelAI', !!getKey('novelai'), '키 없음'), ok('🧩 수집기', INBOX.ext && !/^1\.|^2\.[01]\./.test(INBOX.ver), INBOX.ext ? '옛 버전 — 새로 깔기' : '안 깔림')].join(''); }
+let EXT_LAST = ''; function paintExt() { paintHealth(); const e = byId('extState'); if (!e) return; const old = INBOX.ext && /^1\.|^2\.[01]\./.test(INBOX.ver), st = INBOX.ext ? (old ? 'old' : 'ok') + INBOX.ver : 'none'; if (st === EXT_LAST) return; EXT_LAST = st;
   const big = `<a class="bigdl" href="downloads/collector.zip" download>⬇ 수집기 받기 (collector.zip)</a>`;
   e.innerHTML = INBOX.ext && !old ? `<span style="color:var(--a)">🧩 수집기 연결됨 v${esc(INBOX.ver)}</span>` : `<div style="margin-top:8px">${big} <span>${old ? '⚠ 수집기가 옛 버전이야 — 새로 받아서 바꿔 줘' : '🧩 수집기(크롬 도우미)가 아직 안 깔렸어'}</span><details style="margin-top:6px"><summary><b>설치법 보기 (1분)</b></summary><div class="muted" style="margin-top:4px">${EXT_HELP}</div></details></div>`; }
 
@@ -224,7 +235,7 @@ async function go() {
       let items = await HUNT.find({ siteIn: s.name, ask, kind, N: 40, nsfw: true, log: m => dlog(m) });
       if (items.length > 1 && PREFS.mode() === 'rank' && HUNT.aiReady()) { lines[k] = `🤖 ${s.name}: ${items.length}개를 내 취향 순으로 고르는 중…`; upd(); items = await HUNT.rerank(items, ask); }
       mixFeed(s.name, items); total += items.length;
-      const wantB = byId('viaBrowser').checked || items.length < 3;
+      const wantB = byId('viaBrowser').checked || byId('explore').checked || items.length < 3;
       if (wantB && INBOX.ext) browseHunt(sec, s, items); else if (items.length < 3 && !INBOX.ext) extNeed(sec, s, items); else if (items.blocked) sec.insertBefore(blockedHint(items.blocked), sec.querySelector('.thumbs'));
       sec.querySelector('small').textContent = items.length ? `${items.length}개` : items.blocked ? '막힘 — 네 브라우저로' : '못 찾았어 (자세한 기록 참고)';
       lines[k] = items.length ? `✓ ${s.name}: ${items.length}개` : INBOX.ext ? `🖐 ${s.name}: 여기선 0개 — 네 크롬 작은 창으로 직접 뒤지는 중…` : items.blocked ? `🚧 ${s.name}: 중계로는 막힌 사이트 — 아래 안내대로 네 브라우저로 열고 수집기로 모아 줘` : `✗ ${s.name}: 0개`;
@@ -254,6 +265,7 @@ async function go() {
   byId('prefResetOrders').onclick = () => { PREFS.reset('orders'); byId('prefOrders').value = PREFS.orders(); };
   window.onVaultChange = () => loadAI(true);
   byId('viaBrowser').checked = store('tf_via_browser') === '1'; byId('viaBrowser').onchange = e => store('tf_via_browser', e.target.checked ? '1' : '0');
+  byId('explore').checked = store('tf_explore') === '1'; byId('explore').onchange = e => store('tf_explore', e.target.checked ? '1' : '0'); byId('explorePages').value = store('tf_explore_pages') || '12'; byId('explorePages').onchange = e => store('tf_explore_pages', e.target.value);
   byId('browseSecs').value = store('tf_browse_secs') || '15'; byId('browseSecs').onchange = e => store('tf_browse_secs', e.target.value);
   setInterval(paintExt, 1500); paintExt();
   window.onInbox = () => paintInbox2(!!byId('inboxSec') || document.querySelector('.blocked') != null); initInbox(); paintInbox2();

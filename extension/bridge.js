@@ -5,7 +5,7 @@
   if (!OK.test(location.origin)) return;
   const VER = chrome.runtime.getManifest().version;
   const post = m => window.postMessage({ tf: 'collector', ...m }, location.origin);
-  chrome.runtime.onMessage.addListener(msg => { if (msg && msg.cmd === 'push') post({ type: 'push', items: msg.items || [], page: msg.page || '', job: msg.job || '' }); });
+  chrome.runtime.onMessage.addListener(msg => { if (msg && msg.cmd === 'push') post({ type: 'push', items: msg.items || [], page: msg.page || '', job: msg.job || '' }); else if (msg && msg.cmd === 'exploreStep') post({ type: 'exploreStep', job: msg.job, step: msg.step, pages: msg.pages, url: msg.url, title: msg.title, n: msg.n, total: msg.total }); });
   window.addEventListener('message', e => {
     if (e.source !== window || e.origin !== location.origin) return;
     const d = e.data; if (!d || d.tf !== 'app') return;
@@ -14,6 +14,7 @@
       else if (d.type === 'get') chrome.runtime.sendMessage({ cmd: 'getInbox' }, r => post({ type: 'inbox', items: (r && r.items) || [] }));
       else if (d.type === 'clear') chrome.runtime.sendMessage({ cmd: 'clearInbox' });
       else if (d.type === 'hunt' && /^https:\/\//.test(String(d.url || ''))) chrome.runtime.sendMessage({ cmd: 'hunt', url: String(d.url), seconds: Math.min(60, Math.max(5, +d.seconds || 15)), job: String(d.job || '') }, r => post({ type: 'huntDone', job: d.job, ...(r || {}) }));
+      else if (d.type === 'explore' && /^https:\/\//.test(String(d.url || ''))) chrome.runtime.sendMessage({ cmd: 'explore', url: String(d.url), opts: { pages: +d.pages || 10, seconds: +d.seconds || 8, words: Array.isArray(d.words) ? d.words.map(String).slice(0, 30) : [] }, job: String(d.job || '') }, r => post({ type: 'huntDone', job: d.job, ...(r || {}) }));
       else if (d.type === 'fetchImg' && /^https?:\/\//.test(String(d.url || ''))) chrome.runtime.sendMessage({ cmd: 'fetchImg', url: String(d.url), ref: String(d.ref || '') }, r => post({ type: 'img', id: d.id, ...(r || { error: '수집기 응답 없음' }) }));
     } catch (err) { /* 확장프로그램이 새로 로드됨 — 탭 새로고침 필요 */ }
   });
