@@ -142,7 +142,10 @@ function extNeed(sec, s, info) {
   d.innerHTML = `🖐 여기서 못 찾았어. <b>네 크롬으로 직접 뒤지면</b> 찾을 수 있는데, 그러려면 <b>수집기</b>가 깔려 있어야 해 (지금 안 보여).${url ? ` 일단 손으로 보려면 <a href="${esc(url)}" target="_blank" rel="noopener noreferrer">↗ ${esc(s.name)} 검색을 새 창으로 열기</a>.` : ''}<details style="margin-top:6px"><summary>수집기가 뭐고 어떻게 깔아?</summary>${EXT_HELP}</details>`;
   sec.insertBefore(d, sec.querySelector('.thumbs'));
 }
-function paintExt() { const e = byId('extState'); if (e) e.innerHTML = INBOX.ext ? `<span style="color:var(--a)">수집기 연결됨 v${esc(INBOX.ver)}</span>${/^1\./.test(INBOX.ver) ? ' · ⚠ 옛 버전이야 — 새 <a href="downloads/collector.zip" download>collector.zip</a>으로 바꿔 줘' : ''}` : '🧩 수집기(크롬 도우미)가 아직 안 깔렸어 — <a href="#" onclick="this.nextElementSibling.hidden=!this.nextElementSibling.hidden;return false">이게 뭐야? 설치법</a><div hidden class="muted" style="margin-top:4px">' + EXT_HELP + '</div>'; }
+function paintHealth() { const e = byId('health'); if (!e) return; const ok = (t, g, msg) => `<span title="${esc(msg)}">${t} <b style="color:${g ? 'var(--a)' : '#fc6'}">${g ? '정상' : msg}</b></span>`;
+  const relay = !!(store('tf_relay_tok') || (typeof VAULT !== 'undefined' && VAULT.keys && VAULT.keys.openrouter));
+  e.innerHTML = [ok('🔑 AI', HUNT.aiReady(), '키 없음'), ok('🌐 웹 수집', relay, '금고 PIN 한 번 필요'), ok('🎨 NovelAI', !!getKey('novelai'), '키 없음'), ok('🧩 수집기', INBOX.ext && !/^1\.|^2\.0\./.test(INBOX.ver), INBOX.ext ? '옛 버전 — 새로 깔기' : '안 깔림')].join(''); }
+function paintExt() { paintHealth(); const e = byId('extState'); if (e) e.innerHTML = INBOX.ext ? `<span style="color:var(--a)">수집기 연결됨 v${esc(INBOX.ver)}</span>${/^1\./.test(INBOX.ver) ? ' · ⚠ 옛 버전이야 — 새 <a href="downloads/collector.zip" download>collector.zip</a>으로 바꿔 줘' : ''}` : '🧩 수집기(크롬 도우미)가 아직 안 깔렸어 — <a href="#" onclick="this.nextElementSibling.hidden=!this.nextElementSibling.hidden;return false">이게 뭐야? 설치법</a><div hidden class="muted" style="margin-top:4px">' + EXT_HELP + '</div>'; }
 
 // ---------- ⑤ 썸네일 ----------
 function cell(c) {

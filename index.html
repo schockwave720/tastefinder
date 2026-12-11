@@ -58,8 +58,9 @@ main{max-width:1200px}
   <p class="muted" style="margin:0 0 8px">키 목록 파일을 통째로 붙여넣거나 파일을 고르면 알아서 골라 넣어. 키는 <b>이 브라우저에만</b> 저장되고 어디에도 올라가지 않아.</p>
   <textarea id="keyPaste" style="min-height:70px" placeholder="여기에 API 키 목록을 붙여넣기 (예: sk-or-v1-…, AIza…, sk-ant-…, xai-…)"></textarea>
   <div class="gorow" style="margin-top:8px"><button id="keyParse">🔑 인식해서 저장</button><label class="chip" style="margin:0"><input type="file" id="keyFile" accept=".txt,.env,.json,text/plain" style="display:none">📄 파일 고르기</label><span id="keyMsg" class="muted"></span></div>
+  <div id="health" style="display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:10px;font-size:14px"></div>
   <div id="keyRows"></div>
-  <div class="vault">🔐 예전 금고 키 (아무 사이트를 직접 읽는 중계에 필요): <span id="vaultBar"></span></div>
+  <div class="vault">🔐 금고 PIN (🌐 웹 수집 중계용 — 한 번 맞으면 이 브라우저가 기억해서 다시 안 물어봐): <span id="vaultBar"></span></div>
 </section>
 
 <section class="step">

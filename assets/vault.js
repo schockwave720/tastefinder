@@ -42,6 +42,7 @@ async function vaultUnlock(pin) {
   if (!VAULT.tok) throw new Error('내장 키 금고가 비어 있어 (keys.enc.js)');
   let keys; try { keys = await vaultOpen(VAULT.tok, String(pin || '').trim()); } catch (e) { throw new Error('PIN이 틀렸어'); }
   VAULT.keys = keys; VAULT.at = Date.now(); clearTimeout(VAULT.timer);
+  if (keys.openrouter && typeof sha === 'function') sha(keys.openrouter).then(t => localStorage.setItem('tf_relay_tok', t)); // 🌐 웹 수집 열쇠는 따로 기억 → 다음부턴 금고 없이도 됨
   const cb = document.getElementById('vaultRemember'), want = cb ? cb.checked : localStorage.getItem('vault_remember') !== '0';
   if (want) { try { await vaultRemember(keys); } catch (e) { console.warn('기억 저장 실패', e); VAULT.remember = false; } } else { VAULT.remember = false; localStorage.setItem('vault_remember', '0'); }
   if (!VAULT.remember) VAULT.timer = setTimeout(vaultLock, VAULT.TTL);

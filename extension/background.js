@@ -73,3 +73,14 @@ async function hunt(url, seconds, job) {
   return { n: r.n || 0, added: r.added || 0, error: r.error || '', leftOpen: !!r.leftOpen, url };
 }
 chrome.runtime.onMessage.addListener((msg, sender, send) => { if (msg && msg.cmd === 'hunt') { hunt(msg.url, msg.seconds || 15, msg.job).then(send, e => send({ error: String(e) })); return true; } });
+
+// 💾 원본 저장 도우미: 앱이 "이 그림 원본 받아 줘" 하면 네 브라우저(네 로그인 쿠키 + 그 사이트 Referer)로 받아서 앱에만 돌려준다.
+async function fetchImg(url, ref) {
+  const u = new URL(url); if (u.protocol !== 'https:' && u.protocol !== 'http:') throw new Error('주소가 이상해');
+  if (ref) await setReferer(u.hostname, ref);
+  const r = await fetch(url, { credentials: 'include', signal: AbortSignal.timeout(45000) }); if (!r.ok) throw new Error('사이트가 거절 (' + r.status + ')');
+  const b = await r.blob(); if (b.size > 60e6) throw new Error('너무 커 (60MB 넘음)'); if (b.size < 200) throw new Error('빈 파일');
+  const ct = b.type || r.headers.get('content-type') || 'application/octet-stream'; if (/text\/html/.test(ct)) throw new Error('그림 대신 웹페이지가 왔어 (로그인 필요?)');
+  return { data: 'data:' + ct.split(';')[0] + ';base64,' + b64(new Uint8Array(await b.arrayBuffer())), ct, size: b.size };
+}
+chrome.runtime.onMessage.addListener((msg, sender, send) => { if (msg && msg.cmd === 'fetchImg') { fetchImg(String(msg.url), String(msg.ref || '')).then(send, e => send({ error: String(e.message || e) })); return true; } });

@@ -13,6 +13,7 @@ const HUNT = (() => {
   const ytId = u => (String(u || '').match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([\w-]{11})/) || [])[1] || '';
   const mk = (o) => { // 모든 결과를 같은 모양으로
     const x = { src: o.src || '?', url: safeUrl(o.url) || safeUrl(o.full) || safeUrl(o.thumb) || '#', thumb: safeUrl(o.thumb) || '', full: safeUrl(o.full) || '', video: safeUrl(o.video) || '', title: clipH(o.title, 220) || '(제목 없음)', text: clipH(o.text, 400), by: clipH(o.by, 40), extra: clipH(o.extra, 80), pop: +o.pop || 0, popText: o.popText || '', adult: !!o.adult };
+    if (!x.video) { const pc = origCands(x.full || x.thumb); if (pc.length) { x.orig = pc; if (!x.full) x.full = x.thumb; } } // 원본 후보 (저장·크게 보기에서 먼저 시도)
     const y = ytId(x.url) || ytId(x.video); if (y) { x.embed = 'https://www.youtube-nocookie.com/embed/' + y; if (!x.thumb) x.thumb = `https://i.ytimg.com/vi/${y}/hqdefault.jpg`; }
     x.kind = o.kind || (x.video || x.embed ? 'video' : isDoc(x.url) || isDoc(x.full) ? 'doc' : x.thumb || x.full ? 'image' : 'text');
     x.isPost = !x.thumb && !x.full; x.id = 'h' + hash(x.video || x.full || x.thumb || x.url); return x;
@@ -280,8 +281,15 @@ const HUNT = (() => {
     if (p === 'xai') return post('https://api.x.ai/v1/responses', { Authorization: 'Bearer ' + getKey('xai') }, { model, input: [{ role: 'user', content: prompt }], tools: [{ type: 'web_search', ...(host ? { allowed_domains: [host] } : {}) }] });
     throw new Error('웹검색 안 되는 AI: ' + p);
   }
+  // 키 없는 예비 검색: DuckDuckGo HTML (중계로). AI 키가 없거나 AI가 0개 줄 때만.
+  async function ddg(host, q) {
+    const url = 'https://html.duckduckgo.com/html/?q=' + enc((host ? 'site:' + host + ' ' : '') + q);
+    const j = await relayCall('/fetch?url=' + encodeURIComponent(url) + '&hosts=duckduckgo.com'); if (!j.ok) throw new Error('DuckDuckGo가 거절 (' + j.status + ')');
+    const d = new DOMParser().parseFromString(j.text, 'text/html');
+    return [...new Set([...d.querySelectorAll('a.result__a, a.result__url')].map(a => { const h = a.getAttribute('href') || ''; const m = h.match(/[?&]uddg=([^&]+)/); try { return m ? decodeURIComponent(m[1]) : h; } catch (e) { return ''; } }).filter(u => /^https?:\/\//.test(u) && !/duckduckgo\.com/.test(u)))];
+  }
   async function aiWeb(host, pl, p) {
-    const list = searchers(); if (!list.length) return [];
+    const list = searchers();
     const prompt = `웹 검색으로 ${host ? 'site:' + host + ' 안에서 ' : ''}다음 지시사항에 가장 잘 맞는 개별 페이지(${{ image: '그림·사진', video: '영상', text: '글', doc: '문서·PDF' }[pl.kind] || '그림·영상·글'})를 최대 15개 찾아라. 지시사항: ${p.ask}\n검색어 힌트: ${pl.queries.join(' / ')}\n출력은 한 줄에 하나씩 실제 페이지의 전체 https 주소만. 설명 금지. 없는 주소를 지어내지 마라.`;
     let urls = [];
     for (const s of list.slice(0, 2)) { // 첫 AI가 못 찾거나 거절하면 다음 AI로 (성인 사이트는 AI마다 다름)
@@ -291,6 +299,8 @@ const HUNT = (() => {
       if (host) urls = urls.filter(u => { const h = hostOf(u); return h === host || h.endsWith('.' + host) || host.endsWith('.' + h); });
       hlog(`  🔎 AI 웹검색(${s.p} ${s.model}): 페이지 ${urls.length}개`); if (urls.length) break;
     }
+    if (!urls.length) { try { urls = (await ddg(host, pl.queries[0] || p.ask)).filter(u => !host || hostOf(u) === host || hostOf(u).endsWith('.' + host)).slice(0, 15); hlog(`  🦆 키 없는 검색(DuckDuckGo): 페이지 ${urls.length}개`); } catch (e) { hlog(`  🦆 키 없는 검색 실패: ${e.message}`, 'err'); } }
+    if (!urls.length) return [];
     const hs = [...new Set(urls.map(hostOf).concat(host ? [host] : []))];
     const pages = await Promise.all(urls.slice(0, 12).map(async u => { try { const h = hostOf(u), rr = await siteFetch({ name: h, url: `https://${h}/`, via: 'auto', type: 'html' }, u, hs);
       const it = scrapePage(rr.text, rr.finalUrl); const first = it.find(x => x.thumb || x.video) || it[0]; return first ? [mk({ src: '🔎 ' + h, ...first, url: u, adult: false }), ...it.filter(x => x !== first && (x.thumb || x.video)).slice(0, 3).map(x => mk({ src: '🔎 ' + h, ...x, adult: false }))] : [mk({ src: '🔎 ' + h, url: u, title: u })]; }
@@ -336,7 +346,7 @@ const HUNT = (() => {
       const res = rankLocal(items, pl).slice(0, N); res.blocked = p.blocked || null; res.q = pl.queries[0] || ask; res.tags = pl.tags; res.host = site.host || pl.host || ''; res.tpl = pl.tpl || site.tpl || ''; return res;
     } finally { }
   }
-  return { find, browseUrl, resolveSite, scrapePage, DIRY, A, aiReady, searcher, pickSites, rerank };
+  return { ddg, find, browseUrl, resolveSite, scrapePage, DIRY, A, aiReady, searcher, pickSites, rerank };
 })();
 
 // ---------- 🔍 크게 보기 + 💾 저장 (모든 결과 공통) ----------
@@ -345,7 +355,7 @@ const LB = (() => {
   const extOf = (u, ct) => { const m = String(u).split(/[?#]/)[0].match(/\.(jpe?g|png|webp|gif|avif|mp4|webm|mov|pdf)$/i); if (m) return m[1].toLowerCase().replace('jpeg', 'jpg'); const t = (ct || '').split('/')[1] || ''; return { jpeg: 'jpg', png: 'png', webp: 'webp', gif: 'gif', avif: 'avif', mp4: 'mp4', webm: 'webm', pdf: 'pdf' }[t.split(';')[0]] || 'jpg'; };
   const nameOf = (c, u, ct) => { const base = (String(c.title || c.src || 'tastefinder').replace(/[\\/:*?"<>|#\n\r\t]+/g, ' ').replace(/\s+/g, '_').slice(0, 50) || 'tastefinder'); return `${base}_${hash(u).slice(0, 6)}.${extOf(u, ct)}`; };
   function build() {
-    el = document.createElement('div'); el.id = 'lb'; el.innerHTML = `<div class="lb-top"><span class="lb-n"></span><span class="lb-t"></span><a class="lb-open" target="_blank" rel="noopener noreferrer">↗ 원래 사이트 (새 창)</a><button class="ghost lb-gen" title="이 그림으로 NAI 생성">🎨 NAI 변형</button><button class="lb-save">💾 저장</button><button class="ghost lb-x" title="닫기 (Esc)">✕</button></div>
+    el = document.createElement('div'); el.id = 'lb'; el.innerHTML = `<div class="lb-top"><span class="lb-n"></span><span class="lb-t"></span><span class="lb-res muted"></span><a class="lb-open" target="_blank" rel="noopener noreferrer">↗ 원래 사이트 (새 창)</a><button class="ghost lb-gen" title="이 그림으로 NAI 생성">🎨 NAI 변형</button><button class="lb-save">💾 저장</button><button class="ghost lb-x" title="닫기 (Esc)">✕</button></div>
       <div class="lb-body"><button class="ghost lb-prev" title="이전 (←)">‹</button><div class="lb-stage"></div><button class="ghost lb-next" title="다음 (→)">›</button></div><div class="lb-cap muted"></div>`;
     document.body.appendChild(el);
     el.querySelector('.lb-x').onclick = close; el.querySelector('.lb-prev').onclick = () => go(-1); el.querySelector('.lb-next').onclick = () => go(1); el.querySelector('.lb-save').onclick = save; el.querySelector('.lb-gen').onclick = () => { if (typeof NAI !== 'undefined') { const c = list[i]; close(); NAI.open(c); } };
@@ -355,12 +365,12 @@ const LB = (() => {
   }
   const mediaUrl = c => c.video && !c.embed ? c.video : (c.full || c.thumb || c.thumbData || '');
   function paint() {
-    const c = list[i], st = el.querySelector('.lb-stage'); st.innerHTML = '';
+    const c = list[i], st = el.querySelector('.lb-stage'), res = el.querySelector('.lb-res'); st.innerHTML = ''; res.textContent = '';
     el.querySelector('.lb-n').textContent = `${i + 1} / ${list.length}`; el.querySelector('.lb-t').textContent = c.src || ''; el.querySelector('.lb-open').href = c.url || '#';
     el.querySelector('.lb-cap').innerHTML = `<b>${esc(c.title)}</b>${c.by ? ' · ✍ ' + esc(c.by) : ''}${c.reason ? '<br>💬 ' + esc(c.reason) : ''}${c.text && c.text !== c.title ? '<br>' + esc(String(c.text).slice(0, 400)) : ''}`;
     if (c.embed) st.innerHTML = `<iframe src="${esc(c.embed)}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     else if (c.video) { const v = document.createElement('video'); v.controls = true; v.autoplay = true; v.loop = true; v.playsInline = true; v.src = c.video; if (c.thumb) v.poster = c.thumb; st.appendChild(v); }
-    else if (c.full || c.thumb || c.thumbData) { const im = new Image(); im.referrerPolicy = 'no-referrer'; im.alt = c.title || ''; const chain = [c.full, c.thumb, c.thumbData].filter(Boolean); let k = 0; im.onerror = () => { if (++k < chain.length) im.src = chain[k]; }; im.src = chain[0]; st.appendChild(im); }
+    else if (c.full || c.thumb || c.thumbData) { const im = new Image(); im.referrerPolicy = 'no-referrer'; im.alt = c.title || ''; const chain = [...new Set([...(c.orig || []), c.full, c.thumb, c.thumbData].filter(Boolean))]; let k = 0; let viaExt = false; im.onerror = () => { if (++k < chain.length) im.src = chain[k]; else if (INBOX.ext && !viaExt) { viaExt = true; res.textContent = '사이트가 막아서 수집기로 원본 불러오는 중…'; extFetch(chain[0], refererFor(chain[0], c.url)).then(r => { if (list[i] === c) { k = 0; chain.unshift(r.data); im.src = r.data; } }, () => { res.textContent = '그림을 못 불러왔어 — ↗ 원래 사이트로'; }); } else res.textContent = '그림을 못 불러왔어 — ↗ 원래 사이트로'; }; im.onload = () => { const big = Math.max(im.naturalWidth, im.naturalHeight), isT = im.src === c.thumb && chain.length > 1 && chain[0] !== c.thumb, isD = im.src === c.thumbData, isX = im.src.startsWith('data:') && !isD; res.innerHTML = `${im.naturalWidth} × ${im.naturalHeight}` + (isX ? ' · <span style="color:#7d7">원본 (수집기로 받아옴)</span>' : isD ? ' · 수집기 작은 사본' : isT || big < 700 ? ' · <span style="color:#fc6">작은 크기 (원본은 막혀서 못 보여 줌 — 💾 저장이 수집기로 원본을 다시 시도해)</span>' : ' · <span style="color:#7d7">원본급</span>'); }; im.src = chain[0]; st.appendChild(im); }
     else st.innerHTML = `<div class="lb-text">📝 ${esc(c.title)}<p>${esc(c.text || '')}</p><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">원문 열기 ↗</a></div>`;
     el.querySelector('.lb-save').style.display = mediaUrl(c) || c.kind === 'doc' ? '' : 'none'; el.querySelector('.lb-gen').style.display = typeof NAI !== 'undefined' && (c.full || c.thumb || c.thumbData) ? '' : 'none';
     for (const d of [-1, 1]) { const n = list[i + d]; if (n && (n.full || n.thumb) && !n.video) { const pre = new Image(); pre.referrerPolicy = 'no-referrer'; pre.src = n.full || n.thumb; } }
@@ -368,17 +378,20 @@ const LB = (() => {
   function open(arr, idx) { if (!el) build(); list = arr; i = idx; el.classList.add('open'); document.body.style.overflow = 'hidden'; paint(); }
   function close() { el.classList.remove('open'); document.body.style.overflow = ''; el.querySelector('.lb-stage').innerHTML = ''; }
   function go(d) { const n = i + d; if (n < 0 || n >= list.length) return; i = n; paint(); }
+  const dl = (b, c, u, ct) => { const a = document.createElement('a'), ou = typeof b === 'string' ? b : URL.createObjectURL(b); a.href = ou; a.download = nameOf(c, u, ct); document.body.appendChild(a); a.click(); a.remove(); if (typeof b !== 'string') setTimeout(() => URL.revokeObjectURL(ou), 8000); };
   async function save() {
-    const c = list[i], btn = el.querySelector('.lb-save'), tries = [...new Set([c.kind === 'doc' ? c.url : '', c.video && !c.embed ? c.video : '', c.full, c.thumb].filter(Boolean))];
-    btn.disabled = true; btn.textContent = '💾 받는 중…';
-    for (const u of tries) {
-      try { const r = await fetch(u, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (!r.ok) throw new Error(r.status); const b = await r.blob(); if (b.size < 200) throw new Error('빈 파일');
-        const a = document.createElement('a'), ou = URL.createObjectURL(b); a.href = ou; a.download = nameOf(c, u, b.type); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(ou), 8000);
-        btn.textContent = u === c.thumb && c.full && c.full !== c.thumb ? '✓ 저장 (원본이 막혀서 썸네일 크기)' : '✓ 저장됨'; btn.disabled = false; setTimeout(() => { btn.textContent = '💾 저장'; }, 2500); return; }
-      catch (e) { /* CORS로 막힘 → 다음 후보 */ }
-    }
-    if (c.thumbData) { const a = document.createElement('a'); a.href = c.thumbData; a.download = nameOf(c, c.thumbData, 'image/jpeg'); a.click(); btn.textContent = '✓ 작은 사본 저장'; btn.disabled = false; return; }
-    window.open(tries[0] || c.url, '_blank', 'noopener'); btn.textContent = '↗ 새 탭에서 열었어 — 거기서 우클릭(길게 눌러) 저장'; btn.disabled = false; setTimeout(() => { btn.textContent = '💾 저장'; }, 5000);
+    const c = list[i], btn = el.querySelector('.lb-save'), big = [...new Set([c.kind === 'doc' ? c.url : '', c.video && !c.embed ? c.video : '', ...(c.orig || []), c.full].filter(Boolean))], tries = [...new Set([...big, c.thumb].filter(Boolean))];
+    const done = (msg, ms = 3000) => { btn.textContent = msg; btn.disabled = false; setTimeout(() => { btn.textContent = '💾 저장'; }, ms); };
+    btn.disabled = true; btn.textContent = '💾 원본 받는 중…'; const why = [];
+    // ① 직접 (사이트가 허락하면 가장 빠름)
+    for (const u of big) { try { const r = await fetch(u, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (!r.ok) throw new Error(r.status); const b = await r.blob(); if (b.size < 200 || /html/.test(b.type)) throw new Error('빈 파일'); dl(b, c, u, b.type); return done(`✓ 원본 저장 (${(b.size / 1e6).toFixed(1)}MB)`); } catch (e) { why.push('직접'); } }
+    // ② 수집기 (네 크롬 + 네 로그인 + 그 사이트 Referer) — 핫링크·CORS 막힌 원본도 대개 됨
+    if (INBOX.ext) { btn.textContent = '💾 수집기로 원본 받는 중…'; for (const u of big.length ? big : tries) { try { const r = await extFetch(u, refererFor(u, c.url)); dl(r.data, c, u, r.ct); return done(`✓ 원본 저장 · 수집기 (${(r.size / 1e6).toFixed(1)}MB)`); } catch (e) { why.push('수집기: ' + e.message); if (/옛 버전/.test(e.message)) break; } } }
+    // ③ 썸네일이라도
+    if (c.thumb && !big.includes(c.thumb)) { try { const r = await fetch(c.thumb, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (!r.ok) throw 0; const b = await r.blob(); if (b.size < 200) throw 0; dl(b, c, c.thumb, b.type); return done('✓ 저장했는데 썸네일 크기야 — 원본은 사이트가 막음' + (INBOX.ext ? '' : ' (수집기 깔면 원본 가능)'), 6000); } catch (e) { } }
+    if (c.thumbData) { dl(c.thumbData, c, c.thumbData, 'image/jpeg'); return done('✓ 작은 사본만 저장 — 원본은 사이트가 막음', 6000); }
+    // ④ 최후: 새 탭
+    window.open(tries[0] || c.url, '_blank', 'noopener'); done(INBOX.ext ? '↗ 새 탭으로 열었어 — 사이트가 다 막아서 거기서 우클릭 저장' : '↗ 새 탭으로 열었어 — 수집기를 깔면 다음부턴 바로 원본 저장돼', 7000);
   }
   return { open };
 })();

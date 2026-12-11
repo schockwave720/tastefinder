@@ -30,3 +30,22 @@ function redditItem(d) {
     extra: 'r/' + d.subreddit, by: d.author, pop: (d.score || 0) + (d.num_comments || 0) * 2, popText: `▲ ${d.score || 0} · 💬 ${d.num_comments || 0}`, adult: !!d.over_18, isPost: !img };
 }
 const xIdOf = s => (String(s).match(/status(?:es)?\/(\d{6,})/) || String(s).match(/^(\d{6,})$/) || [])[1];
+
+// 썸네일 주소 → 원본 후보(좋은 것부터). 사이트별 규칙. 틀려도 다음 후보로 넘어가니 안전.
+function origCands(u) {
+  u = String(u || ''); if (!/^https?:\/\//.test(u)) return [];
+  const out = [], add = x => { if (x && x !== u && !out.includes(x)) out.push(x); };
+  let m;
+  if (/pbs\.twimg\.com\/media\//.test(u)) { const b = u.split(/[?:]/).slice(0, 2).join(':').replace(/:(small|medium|large|thumb|orig)$/, ''), f = (u.match(/format=(\w+)/) || u.match(/\.(jpg|png|webp)\b/) || [])[1] || 'jpg'; add(b.replace(/\.(jpg|png|webp)$/, '') + '?format=' + f + '&name=orig'); add(b.replace(/\.(jpg|png|webp)$/, '') + '?format=' + f + '&name=4096x4096'); }
+  if ((m = u.match(/^https:\/\/i\.pximg\.net\/(?:c\/[^/]+\/)?(?:img-master|custom-thumb)\/img\/([\d/]+)\/(\d+_p\d+)_(?:master|square|custom)1200\.\w+/))) { add(`https://i.pximg.net/img-original/img/${m[1]}/${m[2]}.png`); add(`https://i.pximg.net/img-original/img/${m[1]}/${m[2]}.jpg`); add(`https://i.pximg.net/img-master/img/${m[1]}/${m[2]}_master1200.jpg`); }
+  if (/image\.civitai\.com\//.test(u)) add(u.replace(/\/(anim=false,)?(width|height)=\d+[^/]*\//, '/original=true/'));
+  if ((m = u.match(/^https:\/\/preview\.redd\.it\/([\w-]+\.(?:jpe?g|png|gif|webp))/))) add('https://i.redd.it/' + m[1]);
+  if (/namu\.la\//.test(u) && !/type=orig/.test(u)) add(u + (u.includes('?') ? '&' : '?') + 'type=orig');
+  if ((m = u.match(/^(https:\/\/i\.pinimg\.com)\/\d+x\/(.+)$/))) { add(m[1] + '/originals/' + m[2]); add(m[1] + '/736x/' + m[2]); }
+  if ((m = u.match(/^(https:\/\/i\.ytimg\.com\/vi\/[\w-]+)\/(?:hq|mq|sd)?default\.jpg/))) add(m[1] + '/maxresdefault.jpg');
+  if ((m = u.match(/^(.+)-\d{2,4}x\d{2,4}(\.(?:jpe?g|png|webp))(\?.*)?$/)) && /wp-content|uploads/.test(u)) add(m[1] + m[2]);
+  if (/danbooru\.donmai\.us\/.*\/(?:sample|180x180|360x360|720x720)\//.test(u)) { /* 어댑터가 이미 원본을 줌 */ }
+  return out;
+}
+const promote = u => origCands(u)[0] || u;
+const refererFor = (img, page) => /pximg\.net/.test(img) ? 'https://www.pixiv.net/' : /twimg\.com/.test(img) ? 'https://x.com/' : /namu\.la/.test(img) ? 'https://arca.live/' : (() => { try { return new URL(page || img).origin + '/'; } catch (e) { return ''; } })();

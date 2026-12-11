@@ -159,7 +159,8 @@ function inboxClean(x) {
   const url = safeUrl(x.url), thumb = safeUrl(x.thumb), video = safeUrl(x.video), td = typeof x.thumbData === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]{20,}$/.test(x.thumbData) && x.thumbData.length < 120000 ? x.thumbData : '';
   if (!url && !thumb && !td) return null;
   let host = ''; try { host = new URL(url || thumb).hostname.replace(/^www\./, ''); } catch (e) { }
-  return { src: clip(x.site || host, 30) || '수집함', id: 'ib' + hash(x.id || video || thumb || url), url: url || thumb, thumb, thumbData: td, video, title: clip(x.title || x.text, 220) || '(제목 없음)', text: clip(x.text, 300), by: clip(x.by, 40), extra: '📥 ' + host, pop: +x.pop || 0, popText: x.pop ? '★ ' + x.pop : '📥', adult: x.adult !== false, isPost: !thumb && !td && !video, kind: video ? 'video' : (thumb || td) ? 'image' : 'post', ts: +x.ts || Date.now() };
+  const full = safeUrl(x.full) || '', oc = video ? [] : origCands(full || thumb);
+  return { src: clip(x.site || host, 30) || '수집함', id: 'ib' + hash(x.id || video || thumb || url), url: url || thumb, thumb, full: full || (oc.length ? thumb : ''), orig: oc, thumbData: td, video, title: clip(x.title || x.text, 220) || '(제목 없음)', text: clip(x.text, 300), by: clip(x.by, 40), extra: '📥 ' + host, pop: +x.pop || 0, popText: x.pop ? '★ ' + x.pop : '📥', adult: x.adult !== false, isPost: !thumb && !td && !video, kind: video ? 'video' : (thumb || td) ? 'image' : 'post', ts: +x.ts || Date.now() };
 }
 function inboxAdd(arr) { let n = 0; for (const x of arr || []) { const c = inboxClean(x); if (c && !INBOX.map.has(c.id)) { INBOX.map.set(c.id, c); n++; } } paintInbox(); return n; }
 function paintInbox() {
@@ -172,10 +173,21 @@ window.addEventListener('message', e => {
     if (d.type === 'hello') { INBOX.ext = true; INBOX.ver = String(d.version || ''); paintInbox(); window.postMessage({ tf: 'app', type: 'get' }, location.origin); }
     else if (d.type === 'push' || d.type === 'inbox') { const n = inboxAdd(d.items); if (d.job && window.onCollect) window.onCollect((d.items || []).map(inboxClean).filter(Boolean), String(d.job), d.page || ''); if (n && window.onInbox) window.onInbox(n, d.page || ''); }
     else if (d.type === 'huntDone') { if (window.onHuntDone) window.onHuntDone(d); }
+    else if (d.type === 'img') { const w = EXTQ.get(d.id); if (w) { EXTQ.delete(d.id); w(d); } }
   } else if (d.tf === 'bookmarklet' && e.source && e.source === window.opener && window.__tfBmNonce && d.nonce === window.__tfBmNonce) { // 북마클릿: 이 탭을 연 바로 그 창에서, 내가 보낸 난수와 함께 온 것만
     const n = inboxAdd(d.items); if (window.onInbox) window.onInbox(n, d.page || '');
   }
 });
+// 수집기에게 "이 그림 원본을 네 브라우저로 받아 줘" — 네 로그인 + 사이트 Referer로. 돌아오는 건 data: 주소.
+const EXTQ = new Map();
+function extFetch(url, ref, ms = 50000) {
+  if (!INBOX.ext) return Promise.reject(new Error('수집기 없음'));
+  if (/^1\.|^2\.0\./.test(INBOX.ver)) return Promise.reject(new Error('수집기가 옛 버전(' + INBOX.ver + ') — 새 collector.zip으로 바꿔 줘'));
+  const id = 'i' + Math.random().toString(36).slice(2);
+  return new Promise((res, rej) => { const t = setTimeout(() => { EXTQ.delete(id); rej(new Error('수집기 응답 없음')); }, ms);
+    EXTQ.set(id, d => { clearTimeout(t); d.error ? rej(new Error(d.error)) : res(d); });
+    window.postMessage({ tf: 'app', type: 'fetchImg', url, ref, id }, location.origin); });
+}
 function initInbox() {
   paintInbox(); window.postMessage({ tf: 'app', type: 'ping' }, location.origin);
   if (location.hash.startsWith('#collect') && window.opener) { // 북마클릿이 연 창: 난수를 열어 준 창에만 알림

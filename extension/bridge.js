@@ -14,6 +14,7 @@
       else if (d.type === 'get') chrome.runtime.sendMessage({ cmd: 'getInbox' }, r => post({ type: 'inbox', items: (r && r.items) || [] }));
       else if (d.type === 'clear') chrome.runtime.sendMessage({ cmd: 'clearInbox' });
       else if (d.type === 'hunt' && /^https:\/\//.test(String(d.url || ''))) chrome.runtime.sendMessage({ cmd: 'hunt', url: String(d.url), seconds: Math.min(60, Math.max(5, +d.seconds || 15)), job: String(d.job || '') }, r => post({ type: 'huntDone', job: d.job, ...(r || {}) }));
+      else if (d.type === 'fetchImg' && /^https?:\/\//.test(String(d.url || ''))) chrome.runtime.sendMessage({ cmd: 'fetchImg', url: String(d.url), ref: String(d.ref || '') }, r => post({ type: 'img', id: d.id, ...(r || { error: '수집기 응답 없음' }) }));
     } catch (err) { /* 확장프로그램이 새로 로드됨 — 탭 새로고침 필요 */ }
   });
   post({ type: 'hello', version: VER });
