@@ -29,4 +29,5 @@
 - 로그인해야 보이는 곳은 `extension/` 수집기 확장프로그램(별도).
 
 ## 파일
+> AI 에이전트가 고치러 왔다면 먼저 [`AGENTS.md`](AGENTS.md)(인수인계서)를 읽어.
 `index.html` · `assets/ui.js`(화면) · `assets/hunt.js`(검색·크게 보기·저장) · `assets/sites.js`(가져오기·파서) · `assets/director.js`·`or.js`·`models.js`(AI 호출) · `assets/vault.js`·`keys.enc.js`(금고) · `relay/`(Cloudflare Worker 중계) · `extension/`(수집기)
