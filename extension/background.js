@@ -51,7 +51,7 @@ async function handleItems(items, page, job) {
 chrome.runtime.onMessage.addListener((msg, sender, send) => {
   if (!msg) return;
   if (msg.cmd === 'items') { handleItems(msg.items, msg.page, msg.job).then(send, e => send({ error: String(e) })); return true; }
-  if (msg.cmd === 'getInbox') { chrome.storage.local.get('inbox').then(r => send({ items: r.inbox || [] })); return true; }
+  if (msg.cmd === 'getInbox') { chrome.storage.local.get('inbox').then(r => { const a = r.inbox || [], off = Math.max(0, +msg.offset || 0), lim = Math.min(500, Math.max(1, +msg.limit || 2000)); send({ items: a.slice(off, off + lim), total: a.length, next: off + lim < a.length ? off + lim : 0 }); }); return true; } // 조각으로: 2000개를 한 번에 밀면 탭이 체함
   if (msg.cmd === 'clearInbox') { lock(() => chrome.storage.local.set({ inbox: [] })).then(() => send({ ok: true })); return true; }
   if (msg.cmd === 'status') { Promise.all([chrome.storage.local.get('inbox'), chrome.tabs.query({ url: APP_URLS })]).then(([r, t]) => send({ total: (r.inbox || []).length, appTabs: t.length })); return true; }
 });

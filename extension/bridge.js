@@ -6,12 +6,18 @@
   const VER = chrome.runtime.getManifest().version;
   const post = m => window.postMessage({ tf: 'collector', ...m }, location.origin);
   chrome.runtime.onMessage.addListener(msg => { if (msg && msg.cmd === 'push') post({ type: 'push', items: msg.items || [], page: msg.page || '', job: msg.job || '' }); else if (msg && msg.cmd === 'exploreStep') post({ type: 'exploreStep', job: msg.job, step: msg.step, pages: msg.pages, url: msg.url, title: msg.title, n: msg.n, total: msg.total }); });
+  let getting = false; // 수집함을 200개씩 나눠 받아서 그때그때 넘김 (한 번에 다 밀면 무거움)
+  async function getAll() {
+    if (getting) return; getting = true;
+    try { let off = 0; do { const r = await chrome.runtime.sendMessage({ cmd: 'getInbox', offset: off, limit: 200 }) || {}; post({ type: 'inbox', items: r.items || [], total: r.total || 0 }); off = r.next || 0; } while (off); }
+    catch (err) { } finally { getting = false; }
+  }
   window.addEventListener('message', e => {
     if (e.source !== window || e.origin !== location.origin) return;
     const d = e.data; if (!d || d.tf !== 'app') return;
     try {
       if (d.type === 'ping') post({ type: 'hello', version: VER });
-      else if (d.type === 'get') chrome.runtime.sendMessage({ cmd: 'getInbox' }, r => post({ type: 'inbox', items: (r && r.items) || [] }));
+      else if (d.type === 'get') getAll();
       else if (d.type === 'clear') chrome.runtime.sendMessage({ cmd: 'clearInbox' });
       else if (d.type === 'hunt' && /^https:\/\//.test(String(d.url || ''))) chrome.runtime.sendMessage({ cmd: 'hunt', url: String(d.url), seconds: Math.min(60, Math.max(5, +d.seconds || 15)), job: String(d.job || '') }, r => post({ type: 'huntDone', job: d.job, ...(r || {}) }));
       else if (d.type === 'explore' && /^https:\/\//.test(String(d.url || ''))) chrome.runtime.sendMessage({ cmd: 'explore', url: String(d.url), opts: { pages: +d.pages || 10, seconds: +d.seconds || 8, words: Array.isArray(d.words) ? d.words.map(String).slice(0, 30) : [] }, job: String(d.job || '') }, r => post({ type: 'huntDone', job: d.job, ...(r || {}) }));

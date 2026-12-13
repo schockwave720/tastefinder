@@ -56,13 +56,17 @@
     if (!thumb) { const imgs = (media && media.tagName === 'IMG' ? [media] : []).concat(qa(card, 'img')); const im = imgs.find(x => big(x, a.min || 100) && !BAD.test(srcOf(x))); if (im) thumb = srcOf(im); }
     if (!thumb && !video) return null;
     if (thumb && BAD.test(thumb) && !video) return null;
-    thumb = upgrade(thumb);
+    const raw = thumb; thumb = upgrade(thumb);
+    // 원본(크게 보기·저장용): 그림을 감싼 링크가 그림 파일 자체면 그게 원본, 아니면 줄이기 전 주소
+    const IMGF = /\.(jpe?g|png|gif|webp|avif|bmp)$/i, la = [media && media.closest ? media.closest('a[href]') : null].concat(qa(card, 'a[href]')).filter(Boolean);
+    const fl = la.map(x => abs(x.getAttribute('href') || '')).find(h => { try { return h && IMGF.test(new URL(h).pathname); } catch (e) { return false; } });
+    const full = video ? '' : (fl && fl !== thumb ? fl : raw !== thumb ? raw : '');
     let url = g(a.url, card) || ''; if (!url) { const l = media && media.closest ? media.closest('a[href]') : null; url = l ? abs(l.href) : ''; }
     if (!url) { const ls = qa(card, 'a[href]').map(x => x.href).filter(h => abs(h) && h !== location.href && !/^javascript:/i.test(h)); url = ls.find(h => /status|pin\/|\/b\/|comments|post|view|artworks|images|read|article|\d{4,}/.test(h)) || ls[0] || location.href; }
     const text = g(a.text, card) || clip(card.innerText, 300);
     const by = g(a.by, card) || clip((q1(card, BYSEL) || {}).textContent, 40);
     const adultF = a.adult; const adult = typeof adultF === 'function' ? g(adultF, card) !== false : adultF !== false;
-    return { id: hash(video || thumb || url), site: a.name || HOST, url: abs(url) || location.href, thumb, video, title: clip((media && media.alt) || text, 200) || document.title, text, by, pop: g(a.pop, card) || 0, adult, ts: Date.now(), pageUrl: location.href, pageOrigin: location.origin };
+    return { id: hash(video || thumb || url), site: a.name || HOST, url: abs(url) || location.href, thumb, full, video, title: clip((media && media.alt) || text, 200) || document.title, text, by, pop: g(a.pop, card) || 0, adult, ts: Date.now(), pageUrl: location.href, pageOrigin: location.origin };
   }
   function cardOf(m) {
     let el = m, best = m.parentElement;

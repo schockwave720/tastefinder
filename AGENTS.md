@@ -47,7 +47,7 @@
 | `relay/worker.js` | Cloudflare Worker "중계 서버"(CORS·봇차단 우회용). |
 | `relay/mkdeploy.mjs` | Cloudflare 커넥터용 배포 스크립트 생성기. |
 | `relay/dev_server.mjs` | 로컬에서 Worker 돌리기(`node relay/dev_server.mjs` → :8787). |
-| `extension/` | **수집기** 크롬 확장(MV3, v2.0.0) 소스. |
+| `extension/` | **수집기** 크롬 확장(MV3, v2.3.0) 소스. |
 | `downloads/collector.zip` | 사용자가 받는 수집기 압축본. **`extension/`을 고치면 이 zip도 다시 만들어 커밋**해야 사용자에게 반영된다. |
 
 스크립트 로드 순서(`index.html`):
@@ -97,7 +97,7 @@
 
 ---
 
-## 5. 수집기 확장프로그램 v2.0.0 (`extension/`)
+## 5. 수집기 확장프로그램 v2.3.0 (`extension/`)
 
 로그인해야 보이는 사이트, 봇을 막는 사이트용. **쿠키·비밀번호는 읽지도 저장하지도 보내지도 않는다**(사용자 합의). 사용자의 평소 크롬 로그인 상태를 그대로 쓸 뿐.
 
@@ -109,7 +109,9 @@
 **프로토콜 (`window.postMessage`, 같은 창·같은 origin만)**
 - 앱 → 확장: `{tf:'app', type:'ping'|'get'|'clear'}`, `{tf:'app', type:'hunt', url, seconds, job}`
 - 확장 → 앱: `{tf:'collector', type:'hello', version}`, `{type:'push', items, page, job}`, `{type:'inbox', items}`, `{type:'huntDone', job, n, leftOpen}`
-- 항목: `{id, site, url, thumb, thumbData(jpeg dataURL ≤90KB, 384px), video, title, text, by, pop, adult, ts, pageUrl, pageOrigin}`
+- 항목: `{id, site, url, thumb, full, thumbData(jpeg dataURL ≤90KB, 384px), video, title, text, by, pop, adult, ts, pageUrl, pageOrigin}`
+  - `full`(v2.3+): 그림을 감싼 링크가 그림 파일이면 그 주소, 아니면 줄이기 전 주소. 앱 `inboxClean`이 받아서 `origCands`와 함께 크게 보기·저장에 씀.
+  - `get`(v2.3+): bridge가 수집함을 200개씩 나눠 `inbox` 메시지 여러 번으로 보냄(`total` 포함).
 - 앱 쪽: `sites.js INBOX/initInbox/srcInbox`, `ui.js window.onCollect / window.onHuntDone / browseHunt`, `HUNT.browseUrl`(사이트별 검색 주소: `BROWSE`, `KNOWN_BROWSE`).
 - 확장 고친 뒤: `manifest.json` 버전 올리기 → `downloads/collector.zip` 다시 만들기(`cd extension && zip -r ../downloads/collector.zip .`) → 사용자는 크롬에서 다시 로드해야 함.
 
@@ -160,7 +162,7 @@
 - X 공식 검색 없음(`X_BEARER` 미설정) → Grok/AI 웹검색 품질에 의존.
 - Brave Search / SerpApi 키가 금고에 없음 → 범용 검색 엔진 미연결. (Google CSE·Bing API는 사망/종료 예정, Pinterest·Reddit 공식 키는 사실상 불가.)
 - 중계 토큰이 금고 OpenRouter 키에 묶여 있음 → 금고 안 열면 `/fetch` 계열 전부 실패.
-- 수집기: 원본 고해상도 URL 필드 없음(썸네일 위주), 핫링크 막힌 그림 다운로드 경로 없음(`chrome.downloads` + Referer 필요), `getInbox`가 한 번에 전부 보냄(2000개면 무거움), `blob:` 영상은 포스터만.
+- 수집기: `blob:` 영상(X 등)은 주소를 못 뽑아 포스터 + 원문 링크만. (원본 주소 `full`·조각 전송은 v2.3.0에서 해결, 핫링크 원본 저장은 `fetchImg`로 해결)
 - 저장: CORS 막힌 원본은 새 탭으로만 열림.
 - Pixiv는 로그인 없으면 결과 빈약.
 - 세션 샌드박스에서는 외부 API가 막혀 실제 검색 테스트 불가 → 목(mock) 테스트로 검증해 왔음.
