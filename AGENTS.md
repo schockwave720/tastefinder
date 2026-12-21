@@ -145,15 +145,17 @@ v16에서 `extension/`, `downloads/collector.zip`, 앱 쪽 수집함·수집기 
 - `all` = 키 있는 EDIT 엔진(나노바나나·GPT·Grok·Muse)을 한꺼번에 돌려 비교.
 
 ### NAI
-
 - 원본: `schockwave720/videomaker`가 NAI 코드·프리셋의 **원본(source of truth)**. 여기 것은 복사본. 규칙 바꾸면 거기와 맞출 것.
-- 흐름: 그림 받기(`sourceBlob`, 막히면 "📁 원본 직접 올리기") → 고른 AI가 그림을 보고 `[내 지시 + 취향 + 고정 프롬프트 + NAI 규칙]`으로 태그 작성(`write`) → 화풍 붙이기(`compose`: `preset21` | `oil` | `none`) → `generate`.
-- 방식 4가지(AI가 고르거나 사용자가 지정):
-  - `img2img` — 원본 바탕 고치기, `nai-diffusion-5-full`
-  - `character` — 캐릭터 참조(같은 인물 새 장면), `director_reference_*`, `nai-diffusion-4-5-full`
-  - `vibe` — 그림체·분위기만(encode-vibe), V4.5
-  - `new` — 글로만 새로
-- 캐릭터/바이브 실패 → img2img로 자동 재시도. 결과: 💾 저장 · 🔁 다시(seed) · 🎨 또 변형 · 프롬프트 직접 수정.
+- **v18 원칙: 결과가 원본과 같은 캐릭터·같은 화풍이어야 한다.** (사용자 최우선 요구)
+  - 기본 방식 = `character` **정밀 참조(Precise Reference)**, V4.5 전용(`nai-diffusion-4-5-full`). 바이브와 같이 못 씀.
+  - 참조 종류 `.gen-ref` → `director_reference_descriptions[].caption.base_caption`: `character&style`(기본) | `character` | `style`.
+  - 닮은 정도(fidelity, 기본 1.0) → `director_reference_secondary_strength_values = 1 - fidelity`. strength_values는 1.
+  - 바이브: `reference_strength_multiple` = 닮은 정도(기본 0.8). img2img: 바꾸는 정도(기본 0.5).
+  - 화풍 기본 = `none`(원본 그림체 유지). preset21·oil은 사용자가 고를 때만 — 작가 태그가 원본 화풍을 덮어써서 "전혀 다른 그림"이 되던 원인.
+  - `write()`는 원본 인물 외모(머리·눈·체형·의상)와 원본 그림체(매체·채색·선) 태그를 원본 그대로 먼저 쓰고, 지시가 바꾸라는 것만 바꾼다. 다른 작가·화풍 태그 금지.
+  - 슬라이더 값은 방식마다 따로 기억(`tf_gen_sl_<방식>`), 선택은 `tf_gen_mode`·`tf_gen_ref`·`tf_gen_style2`.
+- 흐름: 그림 받기(`sourceBlob`, 막히면 "📁 원본 직접 올리기") → 고른 AI가 그림을 보고 태그 작성(`write`) → 화풍 붙이기(`compose`) → `generate`.
+- 정밀 참조/바이브 실패 → img2img(바꾸는 정도 0.45)로 자동 재시도. 결과: 💾 저장 · 🔁 다시(seed) · 🎨 또 변형 · 프롬프트 직접 수정.
 - 키: `localStorage key_novelai`. 응답은 zip → `unzipFirst`.
 
 ---
