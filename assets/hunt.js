@@ -72,7 +72,7 @@ const HUNT = (() => {
     for (const s of subs) {
       for (const param of ['query', 'title']) {
         try { const j = await getJSON(`https://arctic-shift.photon-reddit.com/api/posts/search?subreddit=${enc(s)}&${param}=${enc(q)}&limit=50&sort=desc`); if (j.error) throw new Error(j.error);
-          out = out.concat((j.data || []).map(d => { const r = redditItem(d); return mk({ ...r, src: 'Reddit r/' + d.subreddit, full: /\.(jpe?g|png|webp|gif)(\?|$)/i.test(d.url || '') ? d.url : '', video: (((d.media || {}).reddit_video) || {}).fallback_url || '', text: d.selftext }); })); break; }
+          out = out.concat((j.data || []).map(d => { const r = redditItem(d); return mk({ ...r, src: 'Reddit r/' + d.subreddit, full: /\.(jpe?g|png|webp|gif)(\?|$)/i.test(d.url || '') ? d.url : (() => { const m = d.media_metadata && Object.values(d.media_metadata)[0]; return m && m.s && m.s.u ? String(m.s.u).replace(/&amp;/g, '&') : ''; })(), video: (((d.media || {}).reddit_video) || {}).fallback_url || '', text: d.selftext }); })); break; }
         catch (e) { if (param === 'title') hlog(`  Reddit r/${s}: ${e.message}`, 'err'); }
       }
     }
