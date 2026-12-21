@@ -3,7 +3,7 @@
 const byId = id => document.getElementById(id);
 const PROV = [
   ['openrouter', 'OpenRouter'], ['gemini', 'Gemini 🔎'], ['gemini2', 'Gemini 예비'], ['anthropic', 'Claude 🔎'], ['openai', 'OpenAI 🔎'], ['xai', 'Grok 🔎'],
-  ['deepseek', 'DeepSeek'], ['moonshot', 'Kimi'], ['groq', 'Groq'], ['cerebras', 'Cerebras'], ['inception', 'Mercury'], ['civitai', 'Civitai'], ['novelai', 'NovelAI 🎨']
+  ['deepseek', 'DeepSeek'], ['moonshot', 'Kimi'], ['groq', 'Groq'], ['cerebras', 'Cerebras'], ['inception', 'Mercury'], ['civitai', 'Civitai'], ['novelai', 'NovelAI 🎨'], ['meta', 'Meta Muse 🎨']
 ];
 const mask = k => k ? '••••' + k.slice(-4) : '';
 
@@ -28,6 +28,7 @@ function parseKeys(text) {
       else if (/^sk-/.test(k) && /deepseek/.test(s) && !/sambanova/.test(s)) put('deepseek', k);
       else if (/^sk-/.test(k) && /moonshot|kimi/.test(s)) put('moonshot', k);
       else if (/^sk_/.test(k) && /inception|mercury/.test(s)) put('inception', k);
+      else if (/meta|muse|llama/.test(s)) put('meta', k);
       else if (/^[a-f0-9]{32}$/.test(k) && /civitai/.test(s)) put('civitai', k);
     }
   }
@@ -109,7 +110,7 @@ function cell(c) {
   const d = document.createElement('div'), src = viewUrl(c.thumb || c.full) || c.thumbData, link = c.url && c.url !== '#' ? `<a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer" title="원래 사이트 새 창">↗</a>` : '';
   if (src) {
     d.className = 'tcell';
-    d.innerHTML = `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="">${c.video || c.embed ? '<span class="vid">▶ 영상</span>' : ''}${c.score != null ? `<span class="score" title="${esc(c.reason || '')}">★ ${c.score}</span>` : ''}<div class="cap">${esc(c.title)}</div><div class="btns"><button class="sv" title="저장">💾</button><button class="nv" title="이 그림으로 NAI 생성">🎨</button>${link}</div>`;
+    d.innerHTML = `<img loading="lazy" referrerpolicy="no-referrer" src="${esc(src)}" alt="">${c.video || c.embed ? '<span class="vid">▶ 영상</span>' : ''}${c.score != null ? `<span class="score" title="${esc(c.reason || '')}">★ ${c.score}</span>` : ''}<div class="cap">${esc(c.title)}</div><div class="btns"><button class="sv" title="저장">💾</button><button class="nv" title="이 그림 변형 (NAI·나노바나나·GPT·Grok·Muse)">🎨</button>${link}</div>`;
     const im = d.querySelector('img'), alt = [...new Set([c.full && viewUrl(c.full), c.full, c.thumb, proxied(c.thumb || c.full), proxied(c.full)].filter(u => u && u !== src))]; let k = 0;
     im.onerror = () => { if (k < alt.length) { im.src = alt[k++]; return; } // 직접 → 원본 → 🛰 대신 받아 주는 서버
       if (c.thumbData && im.src !== c.thumbData) im.src = c.thumbData; else d.style.display = 'none'; };

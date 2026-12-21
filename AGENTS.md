@@ -43,14 +43,15 @@
 | `assets/prefs.js` | `PREFS` — 내 취향표 + 항상 넣을 프롬프트(localStorage `tf_pref_*`), 모드 rank/query/off. |
 | `assets/hunt.js` | **핵심.** `HUNT` = 사이트 해석·검색어 만들기·사이트별 커넥터·AI 웹검색·정렬. `LB` = 크게 보기(라이트박스)·저장. |
 | `assets/preset21.js` | NAI 화풍 프리셋 문자열 + `HOUSE_NEG`(공통 네거티브). 비밀 아님. |
-| `assets/nai.js` | `NAI` — 고른 그림 → NovelAI 변형(img2img / 캐릭터 참조 / 바이브 / 새로). |
+| `assets/edit.js` | `EDIT` — NAI 말고 말로 고치는 엔진: 🍌 나노바나나(Gemini) · 🤖 GPT 이미지(OpenAI) · ⚡ Grok Imagine(xAI) · 🌀 Muse Image(Meta) · ➕ OpenRouter 이미지 모델 전부. 직접 키 없으면 OpenRouter의 같은 회사 모델로 대신. |
+| `assets/nai.js` | `NAI` — 🎨 그림 변형 창. 엔진 고르기(NAI / EDIT 엔진 / 전부 한꺼번에) + NovelAI 변형(img2img / 캐릭터 참조 / 바이브 / 새로). |
 | `assets/ui.js` | 화면 로직: 키 붙여넣기 파서, AI 선택, 사이트 칩, `go()`(검색 실행), 썸네일 `cell()`, 못 찾음 안내(`webHint`), 🛟 대타 창고(`BACKUP`). |
 | `relay/worker.js` | Cloudflare Worker "중계 서버"(CORS·봇차단 우회용). |
 | `relay/mkdeploy.mjs` | Cloudflare 커넥터용 배포 스크립트 생성기. |
 | `relay/dev_server.mjs` | 로컬에서 Worker 돌리기(`node relay/dev_server.mjs` → :8787). |
 
 스크립트 로드 순서(`index.html`):
-`keys.enc → vault → spend → or → models → director → base → sites → prefs → hunt → preset21 → nai → ui`
+`keys.enc → vault → spend → or → models → director → base → sites → prefs → hunt → preset21 → edit → nai → ui`
 
 > ⚠️ 함정: 최상위 `const`(예: `PREFS`, `NAI`, `HUNT`)는 `window`에 안 붙는다. 다른 파일에서 쓸 땐 `typeof PREFS !== 'undefined'`로 확인하라. `window.PREFS`로 찾으면 항상 undefined.
 
@@ -107,7 +108,7 @@ v16에서 `extension/`, `downloads/collector.zip`, 앱 쪽 수집함·수집기 
 ## 6. 키·금고·중계 토큰
 
 **키 이름(값 아님!)** — `localStorage`의 `key_<id>`:
-`openrouter, gemini, gemini2, anthropic, openai, xai, deepseek, moonshot, groq, cerebras, inception, civitai, novelai`
+`openrouter, gemini, gemini2, anthropic, openai, xai, deepseek, moonshot, groq, cerebras, inception, civitai, novelai, meta`
 (ui.js `PROV`. 예전 이름 호환: `or_key`, `civ_key`, `hf_key`)
 
 - ① 단계에서 사용자가 키 목록 파일을 통째로 붙여넣으면 `parseKeys()`가 알아서 골라 `localStorage`에 넣는다. 저장소로는 안 감.
@@ -130,7 +131,20 @@ v16에서 `extension/`, `downloads/collector.zip`, 앱 쪽 수집함·수집기 
 
 ---
 
-## 8. NAI 변형 (`assets/nai.js`)
+## 8. 그림 변형 (`assets/nai.js` + `assets/edit.js`)
+
+- 변형 창 맨 위에서 엔진 고르기(`tf_gen_eng`), 엔진별 모델(`tf_gen_model_<엔진>`).
+- EDIT 엔진(`EDIT.run`): 원본을 긴 변 1536 JPEG로 줄여 지시를 **말 그대로** 보냄(태그 안 씀).
+  - 🍌 `banana`: `generativelanguage…/v1beta/models/{model}:generateContent`, `responseModalities:['IMAGE','TEXT']`, 키 gemini → gemini2.
+  - 🤖 `gpt`: `api.openai.com/v1/images/edits` multipart(`image[]`), 기본 `gpt-image-2.5-sunburst`.
+  - ⚡ `grok`: `api.x.ai`(없으면 `api.grok.com`)`/v1/images/edits` JSON `image:{url:dataURL,type:'image_url'}`, 기본 `grok-imagine-image-2.0`.
+  - 🌀 `muse`: `api.meta.ai/v1/images/edits` JSON `images:[{image_url}]`(400이면 `{type,image_url:{url}}`로 재시도), 기본 `muse-image-2.0`, 키 `meta`.
+  - ➕ `other`: OpenRouter `POST /api/v1/images` + `input_references`, 모델 목록은 `/api/v1/models?output_modalities=image`(24h 캐시 `tf_or_img`).
+  - 직접 키 없음 또는 브라우저 직통 실패(CORS) → OpenRouter의 같은 회사 모델로 대신.
+  - 각 회사 콘텐츠 정책 거절은 그대로 알려 줌. **우회 코드 넣지 마라.** 성인물은 NAI 몫.
+- `all` = 키 있는 EDIT 엔진(나노바나나·GPT·Grok·Muse)을 한꺼번에 돌려 비교.
+
+### NAI
 
 - 원본: `schockwave720/videomaker`가 NAI 코드·프리셋의 **원본(source of truth)**. 여기 것은 복사본. 규칙 바꾸면 거기와 맞출 것.
 - 흐름: 그림 받기(`sourceBlob`, 막히면 "📁 원본 직접 올리기") → 고른 AI가 그림을 보고 `[내 지시 + 취향 + 고정 프롬프트 + NAI 규칙]`으로 태그 작성(`write`) → 화풍 붙이기(`compose`: `preset21` | `oil` | `none`) → `generate`.

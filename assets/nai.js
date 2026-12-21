@@ -84,21 +84,21 @@ const NAI = (() => {
   function build() {
     el = document.createElement('div'); el.id = 'gen';
     el.innerHTML = `<div class="gen-box">
-      <div class="gen-head"><b>🎨 NAI로 변형</b><span class="muted gen-key"></span><button class="ghost gen-x">✕ 닫기</button></div>
+      <div class="gen-head"><b>🎨 그림 변형</b><span class="muted gen-key"></span><button class="ghost gen-x">✕ 닫기</button></div>
       <div class="gen-cols">
         <div class="gen-src"><div class="gen-lbl">원본</div><img class="gen-srcimg" alt=""><label class="chip gen-up" style="margin-top:6px">📁 원본 직접 올리기<input type="file" accept="image/*" style="display:none"></label></div>
         <div class="gen-ctl">
+          <div class="gorow" style="margin-top:0"><select class="gen-eng" style="width:auto"></select><select class="gen-model" style="width:auto;display:none"></select><select class="gen-aspect" style="width:auto"><option value="">비율: 원본 따라</option><option value="9:16">세로</option><option value="1:1">정사각</option><option value="16:9">가로</option></select></div>
           <label>이 그림으로 뭘 만들까 — 아무렇게나 말해 (예: 이 그림체로 이집트 여왕 · 이 여자로 호텔 침실 장면 · 우키요에로 바꿔 · 더 야하게)</label>
           <textarea class="gen-ask" style="min-height:64px"></textarea>
-          <div class="gorow" style="margin-top:6px">
+          <div class="gorow nai-only" style="margin-top:6px">
             <select class="gen-mode" style="width:auto"><option value="auto">방식: AI가 지시 보고 고름</option><option value="img2img">원본 바탕으로 고치기 (img2img)</option><option value="character">이 인물로 새 장면 (캐릭터 참조)</option><option value="vibe">이 그림체·분위기로 새 그림 (바이브)</option><option value="new">원본 없이 글로만</option></select>
             <select class="gen-style" style="width:auto"><option value="auto">화풍: AI가 지시 보고 고름</option><option value="preset21">preset21 (내 유화 작가조합)</option><option value="oil">유화 (부드러운)</option><option value="none">없음 (지시한 그림체 그대로)</option></select>
-            <select class="gen-aspect" style="width:auto"><option value="">비율: 원본 따라</option><option value="9:16">세로</option><option value="1:1">정사각</option><option value="16:9">가로</option></select>
           </div>
-          <div class="gorow"><span class="muted">변형 강도</span><input type="range" class="gen-str" min="0.3" max="0.95" step="0.05" value="0.65" style="flex:1"><span class="gen-strv muted">AI가 정함</span></div>
+          <div class="gorow nai-only"><span class="muted">변형 강도</span><input type="range" class="gen-str" min="0.3" max="0.95" step="0.05" value="0.65" style="flex:1"><span class="gen-strv muted">AI가 정함</span></div>
           <div class="gorow"><button class="gen-go">🎨 만들기</button><button class="ghost gen-again" style="display:none">🔁 같은 프롬프트로 다시</button></div>
           <div class="gen-msg muted"></div>
-          <details class="gen-pd"><summary class="muted">NAI 프롬프트 보기·고치기</summary><label>프롬프트</label><textarea class="gen-p" style="min-height:110px"></textarea><label>네거티브</label><textarea class="gen-n" style="min-height:70px"></textarea></details>
+          <details class="gen-pd nai-only"><summary class="muted">NAI 프롬프트 보기·고치기</summary><label>프롬프트</label><textarea class="gen-p" style="min-height:110px"></textarea><label>네거티브</label><textarea class="gen-n" style="min-height:70px"></textarea></details>
         </div>
       </div>
       <div class="gen-out"></div></div>`;
@@ -106,23 +106,53 @@ const NAI = (() => {
     $g('.gen-x').onclick = close; el.onclick = e => { if (e.target === el) close(); };
     let strTouched = false; $g('.gen-str').oninput = e => { strTouched = true; $g('.gen-strv').textContent = (+e.target.value).toFixed(2); }; el._str = () => strTouched;
     $g('.gen-up input').onchange = async e => { const f = e.target.files[0]; if (f) { src = f; $g('.gen-srcimg').src = URL.createObjectURL(f); msg('✓ 올린 그림을 원본으로 쓸게'); } };
+    // 엔진 고르기: NAI(태그·성인) · 나노바나나 · GPT · Grok · Muse · OpenRouter 기타 · 키 있는 것 전부
+    const eng = $g('.gen-eng'); eng.innerHTML = Object.entries(EDIT.ENGINES).map(([id, e]) => `<option value="${id}">${esc(e.label)}</option>`).join('') + '<option value="all">⚡ 키 있는 엔진 전부 한꺼번에 (비교)</option>';
+    eng.value = store('tf_gen_eng') || 'nai'; eng.onchange = () => { store('tf_gen_eng', eng.value); paintEng(); }; $g('.gen-model').onchange = e => store('tf_gen_model_' + eng.value, e.target.value);
     $g('.gen-go').onclick = () => run(false); $g('.gen-again').onclick = () => run(true);
     $g('.gen-ask').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); run(false); } };
+  }
+  async function paintEng() {
+    const id = $g('.gen-eng').value, E = EDIT.ENGINES[id], ms = $g('.gen-model'), nai = id === 'nai';
+    el.querySelectorAll('.nai-only').forEach(x => { x.style.display = nai ? '' : 'none'; });
+    $g('.gen-again').textContent = nai ? '🔁 같은 프롬프트로 다시' : '🔁 같은 지시로 다시';
+    let list = E && E.models ? E.models : [];
+    if (id === 'other') { ms.innerHTML = '<option>모델 목록 불러오는 중…</option>'; ms.style.display = ''; list = await EDIT.orModels(); }
+    ms.style.display = list.length ? '' : 'none'; ms.innerHTML = list.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join('');
+    const saved = store('tf_gen_model_' + id); if (saved && list.some(([v]) => v === saved)) ms.value = saved;
+    const k = id === 'all' ? Object.keys(EDIT.ENGINES).filter(x => x !== 'nai' && x !== 'other' && EDIT.ready(x)).length : 0;
+    $g('.gen-key').textContent = id === 'all' ? ` · 키 있는 엔진 ${k}개로 한꺼번에` : EDIT.ready(id) ? (id !== 'nai' && id !== 'other' && !getKey(E.key) ? ' · 직접 키가 없어서 OpenRouter로 대신 불러' : '') : ' · ⚠ ① 에 키가 없어';
   }
   const msg = (t, cls) => { const m = $g('.gen-msg'); m.className = 'gen-msg ' + (cls || 'muted'); m.textContent = t; };
   async function open(item) {
     if (!el) build(); cur = item; src = null; last = null; el.classList.add('open');
-    $g('.gen-srcimg').src = item.full || item.thumb || item.thumbData || ''; $g('.gen-key').textContent = getKey('novelai') ? '' : ' · ⚠ ① 에 NovelAI 키가 없어';
+    $g('.gen-srcimg').src = item.full || item.thumb || item.thumbData || ''; paintEng();
     $g('.gen-ask').value = store('tf_gen_ask') || ''; $g('.gen-again').style.display = 'none'; $g('.gen-p').value = ''; $g('.gen-n').value = '';
     msg('원본 받아오는 중…'); src = await sourceBlob(item);
     msg(src ? '어떻게 바꿀지 적고 🎨 만들기' : '⚠ 이 그림은 원래 서버가 막아서 못 받아왔어 → 💾 저장한 뒤 "📁 원본 직접 올리기"로 넣어 줘 (그냥 만들면 원본 없이 새로 그려)', src ? 'muted' : 'err');
     $g('.gen-ask').focus();
   }
   function close() { el.classList.remove('open'); }
+  // NAI 말고 다른 엔진: 지시를 말 그대로 보내서 원본을 고친다 (태그 안 씀)
+  async function runEdit(ask) {
+    if (!src) throw new Error('원본 그림을 못 받아왔어 — 💾 저장한 뒤 "📁 원본 직접 올리기"로 넣어 줘');
+    const id = $g('.gen-eng').value, prompt = ask || 'Reimagine this image as a more striking, beautifully lit artwork. Keep the main subject, pose and composition.';
+    const ar = $g('.gen-aspect').value, ids = id === 'all' ? Object.keys(EDIT.ENGINES).filter(x => x !== 'nai' && x !== 'other' && EDIT.ready(x)) : [id];
+    if (!ids.length) throw new Error('① 에 그림 고치는 엔진 키가 하나도 없어 (Gemini·OpenAI·Grok·Meta·OpenRouter 중 하나)');
+    const label = x => EDIT.ENGINES[x].label.replace(/\s*\(.*\)$/, '');
+    msg(`🎨 ${ids.map(label).join(' · ')} 로 고치는 중… (보통 10~60초)`);
+    let ok = 0; const errs = [];
+    await Promise.all(ids.map(async x => { try { const model = id === 'all' ? '' : $g('.gen-model').value;
+      const out = await EDIT.run({ engine: x, model, prompt, blob: src, aspect: ar });
+      ok++; show({ ...out, seed: Date.now() % 1e6, mode: label(x) }, { note: label(x) + ': ' + (ask || '알아서 멋지게'), prompt }); } catch (e) { errs.push(`${label(x)}: ${e.message}`); } }));
+    if (!ok) throw new Error(errs.join('\n'));
+    msg(`✓ ${ok}장 완성${errs.length ? '\n⚠ ' + errs.join('\n⚠ ') : ''}\n마음에 들면 💾 저장 · 🎨 이걸로 또 변형 · 다른 엔진으로 바꿔서 🎨 만들기`, 'ok'); $g('.gen-again').style.display = '';
+  }
   async function run(again) {
     const btn = $g('.gen-go'), btn2 = $g('.gen-again'); btn.disabled = btn2.disabled = true;
     try {
       const ask = $g('.gen-ask').value.trim(); store('tf_gen_ask', ask);
+      if ($g('.gen-eng').value !== 'nai') { await runEdit(ask); btn.disabled = btn2.disabled = false; return; }
       let plan = last;
       const edited = $g('.gen-p').value.trim();
       if (!again || !plan) {
@@ -145,11 +175,11 @@ const NAI = (() => {
   }
   function show(out, plan) {
     const url = URL.createObjectURL(out.blob), d = document.createElement('div'); d.className = 'gen-res';
-    const name = `nai_${(cur.title || 'tastefinder').replace(/[\\/:*?"<>|#\s]+/g, '_').slice(0, 30)}_${out.seed}.png`;
-    d.innerHTML = `<img src="${url}" alt=""><div class="gorow"><a class="bm" href="${url}" download="${esc(name)}">💾 저장</a><button class="ghost gen-more">🎨 이걸로 또 변형</button><button class="ghost gen-big">🔍 크게</button><span class="muted">${esc(MODE_KO[out.mode] || '')} · ${out.model} · seed ${out.seed}</span></div>`;
+    const name = `${out.engine || 'nai'}_${(cur.title || 'tastefinder').replace(/[\\/:*?"<>|#\s]+/g, '_').slice(0, 30)}_${out.seed}.png`;
+    d.innerHTML = `<img src="${url}" alt=""><div class="gorow"><a class="bm" href="${url}" download="${esc(name)}">💾 저장</a><button class="ghost gen-more">🎨 이걸로 또 변형</button><button class="ghost gen-big">🔍 크게</button><span class="muted">${esc(MODE_KO[out.mode] || out.mode || '')} · ${esc(out.model)}${out.engine ? '' : ' · seed ' + out.seed}</span></div>`;
     $g('.gen-out').prepend(d);
     d.querySelector('.gen-more').onclick = () => { src = out.blob; $g('.gen-srcimg').src = url; last = null; msg('이 결과를 원본으로 삼았어 — 지시를 바꾸고 🎨 만들기'); el.querySelector('.gen-box').scrollTop = 0; };
-    d.querySelector('.gen-big').onclick = () => { close(); LB.open([{ src: '🎨 NAI', title: plan.note || 'NAI 생성', full: url, thumb: url, url: cur.url, text: plan.prompt }], 0); };
+    d.querySelector('.gen-big').onclick = () => { close(); LB.open([{ src: '🎨 ' + (out.engine ? out.mode : 'NAI'), title: plan.note || '변형', full: url, thumb: url, url: cur.url, text: plan.prompt }], 0); };
     MADE.push({ url, title: plan.note || 'NAI', blob: out.blob });
   }
   const MADE = [];
