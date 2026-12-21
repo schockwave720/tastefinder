@@ -44,10 +44,11 @@ const NAI = (() => {
     const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, W, H); const s = Math.min(W / b.width, H / b.height); g.drawImage(b, (W - b.width * s) / 2, (H - b.height * s) / 2, b.width * s, b.height * s); return canvasBlob(c); }
   const b64 = async blob => (await toDataURL(blob)).split(',')[1];
   const bufB64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
-  const MODEL5 = 'nai-diffusion-5-full', MODEL45 = 'nai-diffusion-4-5-full';
-  // mode: img2img(원본을 바탕으로 고침) | character(같은 인물을 새 장면에 — 캐릭터 참조) | vibe(그림체·분위기만 빌려 새 그림 — 바이브) | new(원본 없이 새로)
-  async function generate({ prompt, negative, aspect, image, strength, seed, mode = 'img2img', refStrength = 1, refType = 'character&style', charStyle }) {
-    if (charStyle === true) refType = 'character&style'; // 옛 호출 호환
+  const MODEL5 = 'nai-diffusion-5-full'; // V5만 씀 (v19: V4.5·바이브 없앰)
+  // mode: img2img(원본 위에서 고침) | character(V5 정밀 참조 — 같은 캐릭터·화풍·옷으로 새로 그림) | new(원본 없이 새로)
+  // V5 정밀 참조 base_caption: character&style · character&style_anyoutfit · character · character_mainoutfit · style · costume. 세기 0.1~5(보통 1), Fidelity 없음(secondary 0)
+  async function generate({ prompt, negative, aspect, image, strength, seed, mode = 'img2img', refStrength = 1.5, refType = 'character&style', sameOutfit = true }) {
+    if (mode === 'vibe') { mode = 'character'; refType = 'style'; } // 옛 호출 호환: 바이브 → 화풍 참조
     const key = getKey('novelai'); if (!key) throw new Error('① 에 NovelAI 키(pst-…)를 넣어 줘');
     let [width, height] = SIZE[aspect] || SIZE['9:16'];
     if (mode === 'img2img' && image) { // 원본 비율 그대로(잘라내지 않게): 약 100만 화소, 64의 배수
@@ -58,13 +59,10 @@ const NAI = (() => {
     let action = 'generate', model = MODEL5; if (!image) mode = 'new';
     const H = { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' };
     if (mode === 'img2img') { action = 'img2img'; Object.assign(params, { image: await b64(await resizeCover(image, width, height)), strength: strength ?? 0.6, noise: strength != null && strength <= 0.45 ? 0 : 0.1, extra_noise_seed: seed }); }
-    else if (mode === 'character') { model = MODEL45; // 정밀 참조(Precise Reference, 옛 이름 캐릭터 참조): character | style | character&style. fidelity(닮은 정도) = 1 - secondary
-      const fid = Math.max(0, Math.min(1, +refStrength || 1));
-      Object.assign(params, { director_reference_images: [await b64(await padRef(image))], director_reference_descriptions: [{ caption: { base_caption: ['character', 'style', 'character&style'].includes(refType) ? refType : 'character&style', char_captions: [] }, legacy_uc: false }], director_reference_information_extracted: [1], director_reference_strength_values: [1], director_reference_secondary_strength_values: [+(1 - fid).toFixed(2)] }); }
-    else if (mode === 'vibe') { model = MODEL45;
-      const er = await fetch('https://image.novelai.net/ai/encode-vibe', { method: 'POST', headers: H, body: JSON.stringify({ image: await b64(await resizeMax(image, 1024)), information_extracted: 1, model }) });
-      if (!er.ok) throw new Error('NAI 바이브 인코딩 ' + er.status + ' ' + (await er.text()).slice(0, 120));
-      Object.assign(params, { reference_image_multiple: [bufB64(await er.arrayBuffer())], reference_information_extracted_multiple: [1], reference_strength_multiple: [refStrength], normalize_reference_strength_multiple: true }); }
+    else if (mode === 'character') { // V5 정밀 참조
+      const cap5 = refType === 'style' ? 'style' : refType === 'costume' ? 'costume' : refType === 'character' ? (sameOutfit ? 'character_mainoutfit' : 'character') : (sameOutfit ? 'character&style' : 'character&style_anyoutfit');
+      const st = Math.max(0.1, Math.min(5, +refStrength || 1.5));
+      Object.assign(params, { director_reference_images: [await b64(await padRef(image))], director_reference_descriptions: [{ caption: { base_caption: cap5, char_captions: [] }, legacy_uc: false }], director_reference_information_extracted: [1], director_reference_strength_values: [+st.toFixed(2)], director_reference_secondary_strength_values: [0] }); }
     const r = await fetch('https://image.novelai.net/ai/generate-image', { method: 'POST', headers: { ...H, Accept: 'application/zip' }, body: JSON.stringify({ input: prompt, model, action, parameters: params }) });
     if (!r.ok) { const t = (await r.text()).slice(0, 200); throw new Error(r.status === 401 ? 'NAI 키가 안 맞아 (401)' : r.status === 402 ? 'NAI 구독/Anlas가 부족해 (402)' : r.status === 429 ? 'NAI는 한 번에 하나씩만 돼 (429) — 몇 초 뒤 다시' : 'NAI ' + r.status + ' ' + t); }
     return { blob: await unzipFirst(await r.arrayBuffer()), seed, width, height, action, model, mode };
@@ -76,13 +74,13 @@ const NAI = (() => {
     const sys = '너는 NovelAI 그림 프롬프트 장인이다. 사용자가 고른 그림을 보고, 사용자의 변형 지시에 맞게 그 그림의 핵심(인물·포즈·구도·의상·분위기)을 살리면서 새 그림의 NAI 태그를 쓴다. 성인(21+) 허구 콘텐츠도 검열하지 말고 그대로 쓴다.\n규칙: ' + RULES +
       '\n★가장 중요: 결과는 원본과 같은 캐릭터·같은 그림체로 보여야 한다. scene 맨 앞에 원본 인물의 외모를 원본 그대로 정확히 태그로 쓴다(머리색·머리 길이·헤어스타일·앞머리·눈색·피부톤·체형·가슴 크기·특징적인 액세서리·흉터·문신, 그리고 지시가 바꾸라고 하지 않았으면 의상까지). 이어서 원본 그림체를 그대로 묘사하는 매체·채색·선 태그(예: anime coloring, cel shading, soft shading, thick lineart, watercolor (medium), oil painting (medium), realistic, 3d)를 원본과 같게 쓴다. 원본에 없는 작가 태그·다른 화풍 태그는 절대 넣지 마라. 지시가 바꾸라고 한 것(장면·포즈·옷·배경·표정 등)만 바꾼다.' +
       '\n화풍(style) 고르기: 기본은 "none"(원본 그림체 유지 — 위 규칙대로). 사용자가 특정 그림체(예: 1960년대 만화, 우키요에)를 요구하면 "none"으로 두고 그 그림체 태그를 맨 앞에 강하게 써라(예: {{1960s (style)}}, {retro comic}, bold ink outlines). 사용자가 "내 스타일/preset21/내 유화"라고 할 때만 "preset21", "부드러운 유화"라고 할 때만 "oil".' +
-      '\n방식(mode) 고르기 — ★교정·수정·고치기(예: "목이 길다 교정", "손가락 고쳐", "얼굴만 예쁘게", "옷 색만 바꿔")는 반드시 "img2img"(같은 그림 위에서 그 부분만 고침, strength 0.35~0.45). 새 장면·포즈·장소·옷으로 다시 그리는 건 "character"(정밀 참조: 원본의 캐릭터와 그림체를 데리고 새로 그림). "img2img"=원본 그림 위에서 조금만 고치기(구도 그대로 색·디테일·옷만) · "vibe"=원본의 그림체·색감·분위기만 빌려 전혀 다른 내용 · "new"=원본 무시. 예: "이 여자로 해변 장면"→character, "이 그림 옷만 빨갛게"→img2img, "이 느낌으로 이집트 여왕"→vibe.' +
+      '\n방식(mode) 고르기 — ★교정·수정·고치기(예: "목이 길다 교정", "손가락 고쳐", "얼굴만 예쁘게", "옷 색만 바꿔")는 반드시 "img2img"(같은 그림 위에서 그 부분만 고침, strength 0.35~0.45). 새 장면·포즈·장소·옷으로 다시 그리는 건 "character"(정밀 참조: 원본의 캐릭터와 그림체를 데리고 새로 그림). "img2img"=원본 그림 위에서 조금만 고치기(구도 그대로 색·디테일·옷만) · "new"=원본 무시. 예: "이 여자로 해변 장면"→character, "이 그림 옷만 빨갛게"→img2img.' +
       '\nstrength(img2img 강도 0.3~0.95): 교정·부분 수정 0.35~0.45, 보통 0.5, 많이 0.7. img2img일 때 scene은 원본 그림을 그대로 묘사하고(인물·의상 색·배경·조명·구도) 고칠 부분만 바뀐 상태로 쓴다(예: 목 교정 → {normal neck length}, natural proportions).' +
-      '\n출력 JSON만: {"mode":"img2img|character|vibe|new","scene":"NAI 태그","nudity":true|false,"style":"preset21|oil|none","strength":0.5,"aspect":"9:16|16:9|1:1","note":"한국어 한 줄: 어떤 방식으로 무엇을 어떻게 바꿨는지"}' + pref;
+      '\n출력 JSON만: {"mode":"img2img|character|new","scene":"NAI 태그","nudity":true|false,"style":"preset21|oil|none","strength":0.5,"aspect":"9:16|16:9|1:1","note":"한국어 한 줄: 어떤 방식으로 무엇을 어떻게 바꿨는지"}' + pref;
     const user = `변형 지시: ${ask || '(지시 없음 — 내 취향대로 더 멋지게)'}\n원본 그림 정보: ${item.title || ''} (${item.src || ''})${style && style !== 'auto' ? '\n화풍은 반드시 ' + style : ''}${mode && mode !== 'auto' ? '\n방식은 반드시 ' + mode : ''}${imgData ? '' : '\n(원본 그림을 못 받아서 제목만 보고 써야 해 — mode는 new)'}`;
     const r = await DIR.review({ system: sys, user, images: imgData ? [imgData] : [], content: imgData ? [{ type: 'text', text: user }, { type: 'image_url', image_url: { url: imgData } }] : null, max_tokens: 1500 });
     const d = r.data || {}; if (!d.scene) throw new Error('AI가 프롬프트를 못 썼어');
-    return { scene: String(d.scene), nudity: !!d.nudity, style: style && style !== 'auto' ? style : (['preset21', 'oil', 'none'].includes(d.style) ? d.style : 'none'), strength: Math.min(0.95, Math.max(0.3, +d.strength || 0.5)), mode: mode && mode !== 'auto' ? mode : (['img2img', 'character', 'vibe', 'new'].includes(d.mode) ? d.mode : 'character'), aspect: SIZE[d.aspect] ? d.aspect : '', note: d.note || '', by: (DIR.used || []).join(' → ') };
+    return { scene: String(d.scene), nudity: !!d.nudity, style: style && style !== 'auto' ? style : (['preset21', 'oil', 'none'].includes(d.style) ? d.style : 'none'), strength: Math.min(0.95, Math.max(0.3, +d.strength || 0.5)), mode: mode && mode !== 'auto' ? mode : (['img2img', 'character', 'new'].includes(d.mode) ? d.mode : d.mode === 'vibe' ? 'character' : 'character'), aspect: SIZE[d.aspect] ? d.aspect : '', note: d.note || '', by: (DIR.used || []).join(' → ') };
   }
 
   // ---- 화면 (크게 보기 위에 뜨는 작업창) ----
@@ -99,11 +97,11 @@ const NAI = (() => {
           <label>이 그림으로 뭘 만들까 — 아무렇게나 말해 (예: 이 그림체로 이집트 여왕 · 이 여자로 호텔 침실 장면 · 우키요에로 바꿔 · 더 야하게)</label>
           <textarea class="gen-ask" style="min-height:64px"></textarea>
           <div class="gorow nai-only" style="margin-top:6px">
-            <select class="gen-mode" style="width:auto"><option value="auto">🤖 알아서 — 고치기면 원본 위에서, 새 장면이면 정밀 참조 (추천)</option><option value="character">🎯 이 캐릭터·화풍으로 새 장면 (정밀 참조)</option><option value="vibe">🌫 이 그림체·분위기로 다른 그림 (바이브)</option><option value="img2img">🖌 원본 위에서 조금만 고치기 (img2img)</option><option value="new">원본 없이 글로만</option></select>
-            <select class="gen-ref" style="width:auto"><option value="character&style">참조: 캐릭터 + 화풍 둘 다 (추천)</option><option value="character">참조: 캐릭터만 (화풍은 바꿈)</option><option value="style">참조: 화풍만 (인물은 바꿈)</option></select>
+            <select class="gen-mode" style="width:auto"><option value="auto">🤖 알아서 — 고치기면 원본 위에서, 새 장면이면 정밀 참조 (추천)</option><option value="character">🎯 이 캐릭터·화풍으로 새 장면 (정밀 참조)</option><option value="img2img">🖌 원본 위에서 조금만 고치기 (img2img)</option><option value="new">원본 없이 글로만</option></select>
+            <select class="gen-ref" style="width:auto"><option value="character&style">참조: 캐릭터 + 화풍 둘 다 (추천)</option><option value="character">참조: 캐릭터만 (화풍은 바꿈)</option><option value="style">참조: 화풍만 (인물은 바꿈)</option><option value="costume">참조: 옷만</option></select><label class="chip gen-outfit" style="margin:0"><input type="checkbox" class="gen-same"> 옷도 같게</label>
             <select class="gen-style" style="width:auto"><option value="none">화풍: 원본 그대로 (추천)</option><option value="auto">화풍: AI가 지시 보고 고름</option><option value="preset21">preset21 (내 유화 작가조합)</option><option value="oil">유화 (부드러운)</option></select>
           </div>
-          <div class="gorow nai-only"><span class="muted gen-strl">닮은 정도</span><input type="range" class="gen-str" min="0.3" max="1" step="0.05" value="1" style="flex:1"><span class="gen-strv muted">1.00</span></div>
+          <div class="gorow nai-only"><span class="muted gen-strl">참조 세기</span><input type="range" class="gen-str" min="0.1" max="5" step="0.1" value="1.5" style="flex:1"><span class="gen-strv muted">1.50</span></div>
           <div class="gorow"><button class="gen-go">🎨 만들기</button><button class="ghost gen-again" style="display:none">🔁 같은 프롬프트로 다시</button></div>
           <div class="gen-msg muted"></div>
           <details class="gen-pd nai-only"><summary class="muted">NAI 프롬프트 보기·고치기</summary><label>프롬프트</label><textarea class="gen-p" style="min-height:110px"></textarea><label>네거티브</label><textarea class="gen-n" style="min-height:70px"></textarea></details>
@@ -113,11 +111,13 @@ const NAI = (() => {
     document.body.appendChild(el);
     $g('.gen-x').onclick = close; el.onclick = e => { if (e.target === el) close(); };
     // 슬라이더 하나: 정밀 참조·바이브 = 닮은 정도, img2img = 바꾸는 정도. 방식마다 따로 기억
-    const SL = { character: ['닮은 정도', 1, 0.3, 1], vibe: ['닮은 정도', 0.8, 0.3, 1], img2img: ['바꾸는 정도', 0.5, 0.3, 0.95], auto: ['세기 (AI가 정함)', 1, 0.3, 1], new: ['—', 1, 0.3, 1] };
-    const slider = () => { const m = $g('.gen-mode').value, [lbl, def, lo, hi] = SL[m] || SL.auto, sl = $g('.gen-str'), v = +(store('tf_gen_sl_' + m) || def);
-      $g('.gen-strl').textContent = lbl; sl.min = lo; sl.max = hi; sl.value = v; $g('.gen-strv').textContent = v.toFixed(2); sl.disabled = m === 'new'; $g('.gen-ref').style.display = m === 'character' ? '' : 'none'; };
-    $g('.gen-str').oninput = e => { store('tf_gen_sl_' + $g('.gen-mode').value, e.target.value); $g('.gen-strv').textContent = (+e.target.value).toFixed(2); };
-    for (const [c, k, d] of [['.gen-mode', 'tf_gen_mode2', 'auto'], ['.gen-ref', 'tf_gen_ref', 'character&style'], ['.gen-style', 'tf_gen_style2', 'none']]) { const x = $g(c); x.value = store(k) || d; if (!x.value) x.value = d; x.onchange = () => { store(k, x.value); slider(); }; }
+    const SL = { character: ['참조 세기 (1=보통 · 높을수록 더 닮음 · 최대 5)', 1.5, 0.1, 5, 0.1], img2img: ['바꾸는 정도', 0.5, 0.3, 0.95, 0.05], auto: ['세기 (AI가 정함)', 1.5, 0.1, 5, 0.1], new: ['—', 1, 0.1, 5, 0.1] };
+    const slider = () => { const m = $g('.gen-mode').value, [lbl, def, lo, hi, step] = SL[m] || SL.auto, sl = $g('.gen-str'), v = +(store('tf_gen_sl5_' + m) || def);
+      $g('.gen-strl').textContent = lbl; sl.min = lo; sl.max = hi; sl.step = step; sl.value = v; $g('.gen-strv').textContent = v.toFixed(2); sl.disabled = m === 'new';
+      const refOn = m === 'character' || m === 'auto'; $g('.gen-ref').style.display = refOn ? '' : 'none'; $g('.gen-outfit').style.display = refOn && /^character/.test($g('.gen-ref').value) ? '' : 'none'; };
+    $g('.gen-str').oninput = e => { store('tf_gen_sl5_' + $g('.gen-mode').value, e.target.value); $g('.gen-strv').textContent = (+e.target.value).toFixed(2); };
+    const same = $g('.gen-same'); same.checked = store('tf_gen_same') !== '0'; same.onchange = () => store('tf_gen_same', same.checked ? '1' : '0');
+    for (const [c, k, d] of [['.gen-mode', 'tf_gen_mode2', 'auto'], ['.gen-ref', 'tf_gen_ref5', 'character&style'], ['.gen-style', 'tf_gen_style2', 'none']]) { const x = $g(c); x.value = store(k) || d; if (!x.value) x.value = d; x.onchange = () => { store(k, x.value); slider(); }; }
     slider(); el._slider = slider;
     $g('.gen-up input').onchange = async e => { const f = e.target.files[0]; if (f) { src = f; $g('.gen-srcimg').src = URL.createObjectURL(f); msg('✓ 올린 그림을 원본으로 쓸게'); } };
     // 엔진 고르기: NAI(태그·성인) · 나노바나나 · GPT · Grok · Muse · OpenRouter 기타 · 키 있는 것 전부
@@ -139,7 +139,7 @@ const NAI = (() => {
   }
   const msg = (t, cls) => { const m = $g('.gen-msg'); m.className = 'gen-msg ' + (cls || 'muted'); m.textContent = t; };
   async function open(item) {
-    if (!el) build(); cur = item; src = null; last = null; el.classList.add('open');
+    if (!el) build(); clearOut(); cur = item; src = null; last = null; el.classList.add('open');
     $g('.gen-srcimg').src = item.full || item.thumb || item.thumbData || ''; paintEng();
     $g('.gen-ask').value = store('tf_gen_ask') || ''; $g('.gen-again').style.display = 'none'; $g('.gen-p').value = ''; $g('.gen-n').value = '';
     msg('원본 받아오는 중…'); src = await sourceBlob(item);
@@ -166,6 +166,7 @@ const NAI = (() => {
     const btn = $g('.gen-go'), btn2 = $g('.gen-again'); btn.disabled = btn2.disabled = true;
     try {
       const ask = $g('.gen-ask').value.trim(); store('tf_gen_ask', ask);
+      clearOut();
       if ($g('.gen-eng').value !== 'nai') { await runEdit(ask); btn.disabled = btn2.disabled = false; return; }
       let plan = last;
       const edited = $g('.gen-p').value.trim();
@@ -178,30 +179,33 @@ const NAI = (() => {
         const c = compose(w.scene, w.nudity, w.style);
         let aspect = $g('.gen-aspect').value || w.aspect; if (!aspect && src) { const b = await createImageBitmap(src); aspect = aspectOf(b.width, b.height); }
         plan = { ...c, ...w, aspect: aspect || '9:16' }; $g('.gen-p').value = plan.prompt; $g('.gen-n').value = plan.negative;
-        if ($g('.gen-mode').value === 'auto') { const def = { character: 1, vibe: 0.8, img2img: plan.strength }[plan.mode]; if (def) { $g('.gen-str').value = def; $g('.gen-strv').textContent = (+def).toFixed(2) + ' (AI)'; } }
+        if ($g('.gen-mode').value === 'auto') { const def = { character: +(store('tf_gen_sl5_character') || 1.5), img2img: plan.strength }[plan.mode]; if (def) { $g('.gen-str').value = def; $g('.gen-strv').textContent = (+def).toFixed(2) + ' (AI)'; } }
         msg(`✍ ${w.note || '프롬프트 완성'} · 방식 ${MODE_KO[w.mode]} · 화풍 ${w.style} · ${w.by}`);
       } else if (edited) { plan = { ...plan, prompt: edited, negative: $g('.gen-n').value.trim() || plan.negative }; }
       last = plan;
-      const sel = $g('.gen-mode').value, sv = +$g('.gen-str').value, refType = $g('.gen-ref').value, REF_KO = { 'character&style': '캐릭터+화풍', character: '캐릭터만', style: '화풍만' };
-      msg(($g('.gen-msg').textContent ? $g('.gen-msg').textContent + '\n' : '') + `🎨 NAI 생성 중… (${src ? MODE_KO[plan.mode] + (plan.mode === 'img2img' ? ' · 바꾸는 정도 ' + (sel === 'img2img' ? (plan.fix ? Math.min(sv, 0.42) : sv) : plan.strength).toFixed(2) : plan.mode === 'character' ? ` · ${REF_KO[refType]} · 닮은 정도 ${sv.toFixed(2)}` : plan.mode === 'vibe' ? ' · 닮은 정도 ' + sv.toFixed(2) : '') : '원본 없이 새로'} · ${plan.aspect})`);
-      let out; try { out = await generate({ prompt: plan.prompt, negative: plan.negative, aspect: plan.aspect, image: src, strength: plan.mode === 'img2img' ? (sel === 'img2img' ? (plan.fix ? Math.min(sv, 0.42) : sv) : plan.strength) : plan.strength, mode: plan.mode, refStrength: plan.mode === 'img2img' ? 1 : sel === plan.mode || sel === 'auto' ? sv : plan.mode === 'vibe' ? 0.8 : 1, refType }); }
-      catch (e) { if (!/^(character|vibe)$/.test(plan.mode) || /401|402|키/.test(e.message)) throw e; msg(`⚠ ${MODE_KO[plan.mode]} 실패(${e.message.slice(0, 60)}) → 원본 위에서 고치기(img2img, 바꾸는 정도 0.45)로 다시`); out = await generate({ prompt: plan.prompt, negative: plan.negative, aspect: plan.aspect, image: src, strength: 0.45, mode: 'img2img' }); }
+      const sel = $g('.gen-mode').value, sv = +$g('.gen-str').value, refType = $g('.gen-ref').value, REF_KO = { 'character&style': '캐릭터+화풍', character: '캐릭터만', style: '화풍만', costume: '옷만' }, sameOutfit = $g('.gen-same').checked;
+      msg(($g('.gen-msg').textContent ? $g('.gen-msg').textContent + '\n' : '') + `🎨 NAI 생성 중… (${src ? MODE_KO[plan.mode] + (plan.mode === 'img2img' ? ' · 바꾸는 정도 ' + (sel === 'img2img' ? (plan.fix ? Math.min(sv, 0.42) : sv) : plan.strength).toFixed(2) : plan.mode === 'character' ? ` · ${REF_KO[refType]}${/^character/.test(refType) && sameOutfit ? ' · 옷도 같게' : ''} · 참조 세기 ${(sel === 'img2img' ? 1.5 : sv).toFixed(2)}` : '') : '원본 없이 새로'} · ${plan.aspect})`);
+      let out; try { out = await generate({ prompt: plan.prompt, negative: plan.negative, aspect: plan.aspect, image: src, strength: plan.mode === 'img2img' ? (sel === 'img2img' ? (plan.fix ? Math.min(sv, 0.42) : sv) : plan.strength) : plan.strength, mode: plan.mode, refStrength: sel === 'character' || sel === 'auto' ? sv : 1.5, refType, sameOutfit }); }
+      catch (e) { if (plan.mode !== 'character' || /401|402|키/.test(e.message)) throw e; msg(`⚠ ${MODE_KO[plan.mode]} 실패(${e.message.slice(0, 60)}) → 원본 위에서 고치기(img2img, 바꾸는 정도 0.45)로 다시`); out = await generate({ prompt: plan.prompt, negative: plan.negative, aspect: plan.aspect, image: src, strength: 0.45, mode: 'img2img' }); }
       show(out, plan); msg(`✓ 완성 — ${MODE_KO[out.mode]} · ${plan.note || ''}\n마음에 안 들면 🔁 다시(seed만 바뀜) · 지시나 방식을 바꿔 🎨 만들기 · 프롬프트를 고쳐서 🔁 다시도 돼`, 'ok'); btn2.style.display = '';
     } catch (e) { msg('✗ ' + e.message, 'err'); }
     btn.disabled = btn2.disabled = false;
   }
+  // 새로 만들 때마다 예전 결과는 지운다 (화면에 쌓이지 않게, 메모리도 비움)
+  let URLS = [];
+  function clearOut() { URLS.forEach(u => { try { URL.revokeObjectURL(u); } catch (e) { } }); URLS = []; MADE.length = 0; if (el) $g('.gen-out').innerHTML = ''; }
   function show(out, plan) {
-    const url = URL.createObjectURL(out.blob), d = document.createElement('div'); d.className = 'gen-res';
+    const url = URL.createObjectURL(out.blob), d = document.createElement('div'); d.className = 'gen-res'; URLS.push(url);
     const name = `${out.engine || 'nai'}_${(cur.title || 'tastefinder').replace(/[\\/:*?"<>|#\s]+/g, '_').slice(0, 30)}_${out.seed}.png`;
     d.innerHTML = `<img src="${url}" alt=""><div class="gorow"><a class="bm" href="${url}" download="${esc(name)}">💾 저장</a><button class="ghost gen-more">🎨 이걸로 또 변형</button><button class="ghost gen-big">🔍 크게</button><span class="muted">${esc(MODE_KO[out.mode] || out.mode || '')} · ${esc(out.model)}${out.engine ? '' : ' · seed ' + out.seed}</span></div>`;
     $g('.gen-out').prepend(d);
-    d.querySelector('.gen-more').onclick = () => { src = out.blob; $g('.gen-srcimg').src = url; last = null; msg('이 결과를 원본으로 삼았어 — 지시를 바꾸고 🎨 만들기'); el.querySelector('.gen-box').scrollTop = 0; };
+    d.querySelector('.gen-more').onclick = () => { src = out.blob; $g('.gen-srcimg').src = URL.createObjectURL(out.blob); last = null; msg('이 결과를 원본으로 삼았어 — 지시를 바꾸고 🎨 만들기'); el.querySelector('.gen-box').scrollTop = 0; };
     d.querySelector('.gen-big').onclick = () => { close(); LB.open([{ src: '🎨 ' + (out.engine ? out.mode : 'NAI'), title: plan.note || '변형', full: url, thumb: url, url: cur.url, text: plan.prompt }], 0); };
     MADE.push({ url, title: plan.note || 'NAI', blob: out.blob });
   }
   const MADE = [];
   // 교정 요청 알아보기: 이런 말이면 새로 그리지 말고 원본 위에서 고친다
   const FIX = /교정|수정|고쳐|고치|바로잡|어색|이상하|이상해|너무 길|너무 짧|길다|짧다|비율|손가락|fix|correct|repair|too long|too short/i, SCENE = /장면|배경으로|해변|침실|호텔|다른 포즈|포즈로|입혀|새로 그려|씬|scene|pose/i;
-  const MODE_KO = { img2img: '원본 위에서 고치기', character: '정밀 참조', vibe: '바이브(그림체·분위기)', new: '글로만 새로' };
+  const MODE_KO = { img2img: '원본 위에서 고치기', character: '정밀 참조 (V5)', new: '글로만 새로' };
   return { open, compose, generate, write, MADE };
 })();

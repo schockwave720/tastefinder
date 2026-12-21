@@ -149,15 +149,14 @@ v16에서 `extension/`, `downloads/collector.zip`, 앱 쪽 수집함·수집기 
 - **v18 원칙: 결과가 원본과 같은 캐릭터·같은 화풍이어야 한다.** (사용자 최우선 요구)
   - 기본 방식 = `auto`(v18.2): **교정 요청(교정·수정·고쳐·이상하·비율·fix 등, `FIX` 정규식)은 무조건 img2img**(바꾸는 정도 ≤0.42, noise 0, 원본 비율 그대로 ~1MP) — 정밀 참조는 새로 그리는 거라 "목 교정" 같은 요청에 쓰면 딴 그림이 됨. 새 장면·포즈는 `character`.
   - 취향표(PREFS)는 지시가 없을 때만 참고, 원본과 충돌하면 원본이 이김(취향표의 '유화·램프 빛 명암'이 원본을 덮어쓰던 문제).
-  - `character` = **정밀 참조(Precise Reference)**, V4.5 전용(`nai-diffusion-4-5-full`). 바이브와 같이 못 씀.
-  - 참조 종류 `.gen-ref` → `director_reference_descriptions[].caption.base_caption`: `character&style`(기본) | `character` | `style`.
-  - 닮은 정도(fidelity, 기본 1.0) → `director_reference_secondary_strength_values = 1 - fidelity`. strength_values는 1.
-  - 바이브: `reference_strength_multiple` = 닮은 정도(기본 0.8). img2img: 바꾸는 정도(기본 0.5).
+  - **v19: NAI는 V5(`nai-diffusion-5-full`)만 쓴다. V4.5·바이브는 없앴다(사용자 요청). 되살리지 마라.**
+  - `character` = **V5 정밀 참조**(2026-11-24 V5 지원 시작). `base_caption`: `character&style`(옷도 같게) · `character&style_anyoutfit` · `character_mainoutfit`(캐릭터만+옷도 같게) · `character` · `style` · `costume`(옷만). `director_reference_strength_values` = 참조 세기 0.1~5(기본 1.5), V5엔 Fidelity가 없어서 `secondary_strength_values` = 0.
+  - 옛 `vibe` 호출은 `character` + `style`로 바꿔서 처리.
   - 화풍 기본 = `none`(원본 그림체 유지). preset21·oil은 사용자가 고를 때만 — 작가 태그가 원본 화풍을 덮어써서 "전혀 다른 그림"이 되던 원인.
   - `write()`는 원본 인물 외모(머리·눈·체형·의상)와 원본 그림체(매체·채색·선) 태그를 원본 그대로 먼저 쓰고, 지시가 바꾸라는 것만 바꾼다. 다른 작가·화풍 태그 금지.
-  - 슬라이더 값은 방식마다 따로 기억(`tf_gen_sl_<방식>`), 선택은 `tf_gen_mode`·`tf_gen_ref`·`tf_gen_style2`.
+  - 슬라이더 값은 방식마다 따로 기억(`tf_gen_sl5_<방식>`), 선택은 `tf_gen_mode2`·`tf_gen_ref5`·`tf_gen_same`·`tf_gen_style2`.
 - 흐름: 그림 받기(`sourceBlob`, 막히면 "📁 원본 직접 올리기") → 고른 AI가 그림을 보고 태그 작성(`write`) → 화풍 붙이기(`compose`) → `generate`.
-- 정밀 참조/바이브 실패 → img2img(바꾸는 정도 0.45)로 자동 재시도. 결과: 💾 저장 · 🔁 다시(seed) · 🎨 또 변형 · 프롬프트 직접 수정.
+- 정밀 참조 실패 → img2img(바꾸는 정도 0.45)로 자동 재시도. 결과: 💾 저장 · 🔁 다시(seed) · 🎨 또 변형 · 프롬프트 직접 수정.
 - 키: `localStorage key_novelai`. 응답은 zip → `unzipFirst`.
 
 ---
