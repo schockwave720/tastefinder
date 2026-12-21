@@ -10,7 +10,8 @@
 1. **비밀값을 저장소에 절대 넣지 마라.** 저장소는 **공개(public)** 다. API 키·토큰·PIN·쿠키를 코드, 커밋 메시지, 이슈, PR 어디에도 쓰지 마라. 키는 사용자 브라우저의 `localStorage`(`key_<id>`)나 암호화된 금고(`assets/keys.enc.js`, 암호문만)에만 있다.
 2. **`assets/keys.enc.js`를 손으로 고치지 마라.** 암호문이다. 깨지면 금고가 안 열리고 중계 토큰도 같이 죽는다.
 3. **첫 화면은 단순하게.** 사용자는 여러 패널 UI를 "못 쓰겠다"고 버렸다. 현재 6단계 구조(① API ② AI ③ 사이트 ④ 찾을 것 ⑤ 썸네일 ⑥ 크게 보기)를 유지하고, 새 기능은 접히는 칸이나 버튼 하나로 붙여라.
-4. **사용자에게 전문용어 금지.** UI 문구는 쉬운 한국어 반말. 확장프로그램 = "수집기(크롬에 붙이는 작은 도우미)", relay = "중계 서버".
+4. **사용자에게 전문용어 금지.** UI 문구는 쉬운 한국어 반말. relay = "중계 서버".
+7. **크롬 수집기(확장프로그램)는 v16에서 없앴다. 다시 붙이지 마라.** 사용자가 "웹 하나로 잘 되게"를 원함. 막힌 건 🔎 AI 웹검색 · 🛟 대타 창고 · 🛰 wsrv.nl로 푼다.
 5. **빌드 없음.** 순수 정적 사이트(HTML + 바닐라 JS, `<script>` 순서로 로드). 번들러·프레임워크·npm 의존성을 끌어들이지 마라.
 6. 성인용 콘텐츠를 다루는 개인 도구다. 프롬프트 규칙상 **성인(21+)만**, 미성년 암시 태그는 네거티브로 막혀 있다(`preset21.js`의 `HOUSE_NEG`, `prefs.js`의 기본 지시). 이 안전장치는 건드리지 마라.
 
@@ -38,17 +39,15 @@
 | `assets/models.js` | OpenRouter 모델 목록에서 "싸고 최신이고 괜찮은" 모델 자동 선택(`MODELS`, 24h 캐시). |
 | `assets/director.js` | `DIR.chat(sel, …)` — 모든 AI 공급자 공통 호출 + 실패 시 대체 체인(OpenRouter → Gemini → Grok → DeepSeek → 기타). |
 | `assets/base.js` | 공용: `$`, `esc`, `store`, `DEF`(기본 모델·중계 주소), `relayURL`, `relayJSON`(429 두 번 재시도), `plainUp`(오류를 쉬운 말로). |
-| `assets/sites.js` | 가져오기·파서: `siteFetch`(직접 → 중계 `/fetch`), `parseHTMLItems`/`parseFeed`/`parseJSONItems`/`parseAuto`, `relayTokens`/`relayCall`, **수집기 수신함 `INBOX`**(postMessage 수신). |
+| `assets/sites.js` | 가져오기·파서: `siteFetch`(직접 → 중계 `/fetch`), `parseHTMLItems`/`parseFeed`/`parseJSONItems`/`parseAuto`, `relayTokens`/`relayCall`, (수집함·수집기 코드는 v16에서 삭제) |
 | `assets/prefs.js` | `PREFS` — 내 취향표 + 항상 넣을 프롬프트(localStorage `tf_pref_*`), 모드 rank/query/off. |
 | `assets/hunt.js` | **핵심.** `HUNT` = 사이트 해석·검색어 만들기·사이트별 커넥터·AI 웹검색·정렬. `LB` = 크게 보기(라이트박스)·저장. |
 | `assets/preset21.js` | NAI 화풍 프리셋 문자열 + `HOUSE_NEG`(공통 네거티브). 비밀 아님. |
 | `assets/nai.js` | `NAI` — 고른 그림 → NovelAI 변형(img2img / 캐릭터 참조 / 바이브 / 새로). |
-| `assets/ui.js` | 화면 로직: 키 붙여넣기 파서, AI 선택, 사이트 칩, `go()`(검색 실행), 썸네일 `cell()`, 수집기 연동(`browseHunt`, `extNeed`, `blockedHint`). |
+| `assets/ui.js` | 화면 로직: 키 붙여넣기 파서, AI 선택, 사이트 칩, `go()`(검색 실행), 썸네일 `cell()`, 못 찾음 안내(`webHint`), 🛟 대타 창고(`BACKUP`). |
 | `relay/worker.js` | Cloudflare Worker "중계 서버"(CORS·봇차단 우회용). |
 | `relay/mkdeploy.mjs` | Cloudflare 커넥터용 배포 스크립트 생성기. |
 | `relay/dev_server.mjs` | 로컬에서 Worker 돌리기(`node relay/dev_server.mjs` → :8787). |
-| `extension/` | **수집기** 크롬 확장(MV3, v2.3.0) 소스. |
-| `downloads/collector.zip` | 사용자가 받는 수집기 압축본. **`extension/`을 고치면 이 zip도 다시 만들어 커밋**해야 사용자에게 반영된다. |
 
 스크립트 로드 순서(`index.html`):
 `keys.enc → vault → spend → or → models → director → base → sites → prefs → hunt → preset21 → nai → ui`
@@ -71,7 +70,8 @@
    3. 링크 페이지 직접 긁기 `scrapePage`, 흔한 검색 주소, RSS (`generic`)
    4. **🔎 AI 웹검색** `aiWeb`: Gemini(google_search) / Claude / OpenAI / Grok 의 웹검색으로 `site:도메인` 검색 (`SEARCHERS`)
 4. **정렬** — `rankLocal`(단어 점수) → 취향 순 정렬 켜면 `HUNT.rerank`가 AI에게 **썸네일까지 보여 주고 0~10점**(★).
-5. 결과가 3개 미만이고 수집기가 있으면 → **🖐 내 브라우저로 직접 뒤지기** 자동 실행(5장). 수집기가 없으면 `extNeed()`가 쉬운 말로 설치 안내.
+5. 전용 통로 결과가 6개 미만이면 `find`가 그 사이트를 🔎 AI 웹검색으로 보충(X 제외).
+6. 사이트별로 3개 미만·막힘이면 `webHint()`가 "새 창으로 열기" 링크 하나만 보여 주고, 전체가 적으면 `ui.js go()`가 **🛟 `BACKUP`**(danbooru·civitai·yande.re·reddit 중 안 고른 곳 3개)에서 대신 찾아 섞어 넣음.
 
 ### 전용 커넥터 (`hunt.js`의 `A.*`, `DIRY`)
 - API/JSON: Civitai · Reddit(Arctic Shift) · YouTube · Pinterest · X · arca.live · Wikimedia Commons · Wikipedia · Openverse · Flickr · Internet Archive · The Met · 시카고 미술관(artic) · Danbooru · yande.re · Konachan · DeviantArt
@@ -85,35 +85,22 @@
 
 ### 막힌 사이트 우회
 - `siteFetch`: 브라우저 직접 → 안 되면 중계 `/fetch`.
-- 중계도 403(봇 차단)/451(지역 법적 차단)이면 `blockedHint()`가 "네 브라우저로 열어서 수집기로 모으기" 3단계 안내 + 검색 결과 링크(451이면 VPN 언급)를 보여 줌.
-- 결국 최종 우회로는 **수집기 확장**(사용자의 실제 브라우저·로그인으로 읽음).
+- 중계도 403(봇 차단)/451(지역 법적 차단)이면 `webHint()`가 "새 창으로 열기" 링크를 보여 주고 🛟 대타 창고가 채움.
+- 그래도 막히면 `webHint()` 링크 + 🛟 대타 창고.
 
 ---
 
 ## 4. 크게 보기·저장 (`hunt.js LB`)
 - 썸네일 클릭 → 전체 화면. ‹ › / 방향키 / 스와이프, `s` = 저장, ↗ 원본 새 창, 🎨 NAI 변형.
-- 저장: `fetch → blob → <a download>`. CORS·핫링크로 막히면 새 탭으로 열기로 대체.
+- 🛰 `proxied(u, save)`(`base.js`) = `https://wsrv.nl/?url=…&n=-1`(저장은 `&q=100`). CORS 허용 공개 그림 중계. pixiv는 `viewUrl`로 i.pixiv.re로 바꾼 뒤 보냄.
+- 썸네일·크게 보기: 직접 → 원본 → 🛰. 저장: 직접 → 🛰 원본 → 썸네일(직접·🛰) → 새 탭. NAI `sourceBlob`도 같은 순서.
 - 결과 항목 공통 모양은 `mk()`가 만든다: `{ id, src, url, thumb, full, video, embed, title, text, by, kind('image'|'video'|'text'|'doc'), ... }`.
 
 ---
 
-## 5. 수집기 확장프로그램 v2.3.0 (`extension/`)
+## 5. (삭제됨) 수집기 확장프로그램
 
-로그인해야 보이는 사이트, 봇을 막는 사이트용. **쿠키·비밀번호는 읽지도 저장하지도 보내지도 않는다**(사용자 합의). 사용자의 평소 크롬 로그인 상태를 그대로 쓸 뿐.
-
-- `bridge.js`: 앱 주소(`schockwave720.github.io/tastefinder/*`, `localhost`, `127.0.0.1`)에서만 돔. 앱 ↔ 확장 다리.
-- `collect.js`: 모든 페이지에 들어가 보이는 그림·영상·글을 모음(스크롤 수집 포함).
-- `background.js`: 수신함(`chrome.storage.local` `inbox`, 최대 2000개), 앱 탭으로 push, **hunt**(검색 주소를 포커스 없는 보통 창으로 열고 스크롤 수집 → 결과 있으면 창 닫음, 0개면 로그인하라고 창을 앞으로).
-- `popup.*`: 아이콘 팝업(지금 페이지 수집 / 스크롤 수집 / 자동 수집 호스트 / 비우기).
-
-**프로토콜 (`window.postMessage`, 같은 창·같은 origin만)**
-- 앱 → 확장: `{tf:'app', type:'ping'|'get'|'clear'}`, `{tf:'app', type:'hunt', url, seconds, job}`
-- 확장 → 앱: `{tf:'collector', type:'hello', version}`, `{type:'push', items, page, job}`, `{type:'inbox', items}`, `{type:'huntDone', job, n, leftOpen}`
-- 항목: `{id, site, url, thumb, full, thumbData(jpeg dataURL ≤90KB, 384px), video, title, text, by, pop, adult, ts, pageUrl, pageOrigin}`
-  - `full`(v2.3+): 그림을 감싼 링크가 그림 파일이면 그 주소, 아니면 줄이기 전 주소. 앱 `inboxClean`이 받아서 `origCands`와 함께 크게 보기·저장에 씀.
-  - `get`(v2.3+): bridge가 수집함을 200개씩 나눠 `inbox` 메시지 여러 번으로 보냄(`total` 포함).
-- 앱 쪽: `sites.js INBOX/initInbox/srcInbox`, `ui.js window.onCollect / window.onHuntDone / browseHunt`, `HUNT.browseUrl`(사이트별 검색 주소: `BROWSE`, `KNOWN_BROWSE`).
-- 확장 고친 뒤: `manifest.json` 버전 올리기 → `downloads/collector.zip` 다시 만들기(`cd extension && zip -r ../downloads/collector.zip .`) → 사용자는 크롬에서 다시 로드해야 함.
+v16에서 `extension/`, `downloads/collector.zip`, 앱 쪽 수집함·수집기 연동 코드를 모두 지웠다. 옛 코드는 git 기록(v15.2 `550f773`)에 있다. 되살리지 마라(규칙 7).
 
 ---
 
@@ -162,9 +149,8 @@
 - X 공식 검색 없음(`X_BEARER` 미설정) → Grok/AI 웹검색 품질에 의존.
 - Brave Search / SerpApi 키가 금고에 없음 → 범용 검색 엔진 미연결. (Google CSE·Bing API는 사망/종료 예정, Pinterest·Reddit 공식 키는 사실상 불가.)
 - 중계 토큰이 금고 OpenRouter 키에 묶여 있음 → 금고 안 열면 `/fetch` 계열 전부 실패.
-- 수집기: `blob:` 영상(X 등)은 주소를 못 뽑아 포스터 + 원문 링크만. (원본 주소 `full`·조각 전송은 v2.3.0에서 해결, 핫링크 원본 저장은 `fetchImg`로 해결)
-- 저장: CORS 막힌 원본은 새 탭으로만 열림.
-- Pixiv는 로그인 없으면 결과 빈약.
+- 저장: 🛰 wsrv.nl도 못 받는 곳(Referer 꼭 필요한 서버)은 썸네일 또는 새 탭.
+- Pixiv·X는 로그인 없으면 결과 빈약 → AI 웹검색 + 🛟 대타 창고로 메움.
 - 세션 샌드박스에서는 외부 API가 막혀 실제 검색 테스트 불가 → 목(mock) 테스트로 검증해 왔음.
 
 ---
@@ -173,16 +159,16 @@
 
 ```bash
 # 앱: 정적 서버면 아무거나
-python3 -m http.server 8080        # → http://localhost:8080  (수집기 bridge도 localhost에서 동작)
+python3 -m http.server 8080        # → http://localhost:8080
 # 중계 로컬
 node relay/dev_server.mjs          # → http://localhost:8787 (앱 설정에서 중계 주소를 바꿔서 테스트)
 # 문법 검사
-for f in assets/*.js extension/*.js relay/*.js; do node --check "$f" || echo "FAIL $f"; done
+for f in assets/*.js relay/*.js; do node --check "$f" || echo "FAIL $f"; done
 ```
 - 이전 작업자는 `puppeteer-core` + 가짜 응답(mock)으로 화면을 돌려 검증했다(`proof/`, `node_modules/`는 `.gitignore`). 실제 키로 테스트하지 마라 — 돈이 나간다(`SPEND` 한도 있음).
 - 배포 확인: push 후 https://schockwave720.github.io/tastefinder/ 강력 새로고침, 콘솔 오류 확인.
 
 ## 11. 작업 방식 요령
-- 커밋 메시지는 `vNN: 한 줄 요약` 형식(예: `v12: …`). 마지막 = v12(`33b71c7`).
+- 커밋 메시지는 `vNN: 한 줄 요약` 형식(예: `v12: …`).
 - 기능 하나 = 커밋 하나. 큰 UI 변경 전엔 사용자에게 먼저 보여 줘라.
 - 사용자는 한국어, 짧고 직설적인 말투를 선호한다. 결과부터 말하라.

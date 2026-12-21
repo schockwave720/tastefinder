@@ -26,8 +26,10 @@
 - 검색 주소: 디시 · 루리웹 · ArtStation · Behance · Unsplash · Pixabay · Pexels · Tumblr · 네이버 이미지 · Pixiv
 - 그 밖의 아무 사이트: 링크 페이지 긁기 → 흔한 검색 주소 → RSS → 🔎 AI 웹검색(site:도메인)
 - X: 공식 검색 키가 없으면 Grok의 X 검색 → 다른 🔎 AI의 site:x.com 검색으로 게시물을 찾고 FxTwitter로 그림을 읽어.
-- 로그인해야 보이는 곳은 `extension/` 수집기 확장프로그램(별도).
+- **크롬 수집기 없음(v16~).** 웹 하나로 끝:
+  - 고른 사이트가 비거나 막히면(pixiv·X 로그인벽 등) 🔎 AI 웹검색으로 보충하고, 🛟 Danbooru·Civitai·yande.re·Reddit에서 대신 찾아 채워.
+  - 핫링크·CORS로 막힌 썸네일·크게 보기·저장·NAI 원본은 🛰 wsrv.nl(공개 그림 중계)로 받아 와. 그림 주소만 넘어가고 키·로그인은 안 넘어가.
 
 ## 파일
 > AI 에이전트가 고치러 왔다면 먼저 [`AGENTS.md`](AGENTS.md)(인수인계서)를 읽어.
-`index.html` · `assets/ui.js`(화면) · `assets/hunt.js`(검색·크게 보기·저장) · `assets/sites.js`(가져오기·파서) · `assets/director.js`·`or.js`·`models.js`(AI 호출) · `assets/vault.js`·`keys.enc.js`(금고) · `relay/`(Cloudflare Worker 중계) · `extension/`(수집기)
+`index.html` · `assets/ui.js`(화면) · `assets/hunt.js`(검색·크게 보기·저장) · `assets/sites.js`(가져오기·파서) · `assets/director.js`·`or.js`·`models.js`(AI 호출) · `assets/vault.js`·`keys.enc.js`(금고) · `relay/`(Cloudflare Worker 중계)

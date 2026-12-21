@@ -51,3 +51,6 @@ const promote = u => origCands(u)[0] || u;
 const refererFor = (img, page) => /pximg\.net/.test(img) ? 'https://www.pixiv.net/' : /twimg\.com/.test(img) ? 'https://x.com/' : /namu\.la/.test(img) ? 'https://arca.live/' : (() => { try { return new URL(page || img).origin + '/'; } catch (e) { return ''; } })();
 // 보여주기용 주소: 남의 사이트에서 부르면 막는 그림 서버 → 공개 거울. (pixiv: i.pximg.net → i.pixiv.re)
 const viewUrl = u => String(u || '').replace(/^https:\/\/i\.pximg\.net\//, 'https://i.pixiv.re/');
+// 🛰 그림 대신 받아 주는 공개 서버(wsrv.nl): 핫링크·CORS로 막힌 그림도 대부분 보여 주고 저장되게. 크롬 수집기 대신.
+// 원본 주소만 넘어가고 키·로그인은 안 넘어간다. pixiv(i.pximg.net)는 거울(i.pixiv.re)로 먼저 바꿔서 보냄.
+const proxied = (u, save) => { u = viewUrl(u); if (!/^https?:\/\//.test(u) || /^https:\/\/wsrv\.nl\//.test(u)) return ''; return 'https://wsrv.nl/?url=' + encodeURIComponent(u) + '&n=-1' + (save ? '&q=100' : ''); };

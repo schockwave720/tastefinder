@@ -1,4 +1,4 @@
-// 🌐 내 사이트 관리자 + 📥 수집함(확장프로그램/북마클릿) — 키는 여기 없음.
+// 🌐 내 사이트 관리자 — 키는 여기 없음.
 // 사이트: 이름 · 주소 틀({q}=키워드) · 종류(HTML/RSS/JSON) · 켜기/끄기 · 성인 표시. 이 기기 localStorage(tf_sites)에 저장, 내보내기/가져오기 JSON.
 const SITES = {
   KEY: 'tf_sites',
@@ -151,58 +151,6 @@ async function srcCustom({ kw }) {
     catch (e) { log(`  🌐 ${s.name}: ${e.message}`, 'err'); }
   }
   return out;
-}
-
-// ---- 📥 수집함: 확장프로그램(그림발굴 수집기) / 북마클릿 → 이 탭 ----
-const INBOX = { map: new Map(), ext: false, ver: '', listeners: [] };
-function inboxClean(x) {
-  const url = safeUrl(x.url), thumb = safeUrl(x.thumb), video = safeUrl(x.video), td = typeof x.thumbData === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]{20,}$/.test(x.thumbData) && x.thumbData.length < 120000 ? x.thumbData : '';
-  if (!url && !thumb && !td) return null;
-  let host = ''; try { host = new URL(url || thumb).hostname.replace(/^www\./, ''); } catch (e) { }
-  const full = safeUrl(x.full) || '', oc = video ? [] : origCands(full || thumb);
-  return { src: clip(x.site || host, 30) || '수집함', id: 'ib' + hash(x.id || video || thumb || url), url: url || thumb, thumb, full: full || (oc.length ? thumb : ''), orig: oc, thumbData: td, video, title: clip(x.title || x.text, 220) || '(제목 없음)', text: clip(x.text, 300), by: clip(x.by, 40), extra: '📥 ' + host, pop: +x.pop || 0, popText: x.pop ? '★ ' + x.pop : '📥', adult: x.adult !== false, isPost: !thumb && !td && !video, kind: video ? 'video' : (thumb || td) ? 'image' : 'post', ts: +x.ts || Date.now() };
-}
-function inboxAdd(arr) { let n = 0; for (const x of arr || []) { const c = inboxClean(x); if (c && !INBOX.map.has(c.id)) { INBOX.map.set(c.id, c); n++; } } paintInbox(); return n; }
-function paintInbox() {
-  const el = document.getElementById('inboxInfo'); if (!el) return;
-  el.innerHTML = `📥 수집함 <b>${INBOX.map.size}</b>개 · 확장프로그램 ${INBOX.ext ? '<span style="color:var(--s)">연결됨 v' + esc(INBOX.ver) + '</span>' : '<span class="muted">안 보임 (설치 전이거나 다른 탭)</span>'}`;
-}
-window.addEventListener('message', e => {
-  const d = e.data; if (!d || typeof d !== 'object') return;
-  if (d.tf === 'collector' && e.source === window && e.origin === location.origin) { // 확장프로그램 다리(bridge)만: 같은 창 + 같은 출처
-    if (d.type === 'hello') { INBOX.ext = true; INBOX.ver = String(d.version || ''); paintInbox(); window.postMessage({ tf: 'app', type: 'get' }, location.origin); }
-    else if (d.type === 'push' || d.type === 'inbox') { const n = inboxAdd(d.items); if (d.job && window.onCollect) window.onCollect((d.items || []).map(inboxClean).filter(Boolean), String(d.job), d.page || ''); if (n && window.onInbox) window.onInbox(n, d.page || ''); }
-    else if (d.type === 'huntDone') { if (window.onHuntDone) window.onHuntDone(d); }
-    else if (d.type === 'exploreStep') { if (window.onExploreStep) window.onExploreStep(d); }
-    else if (d.type === 'img') { const w = EXTQ.get(d.id); if (w) { EXTQ.delete(d.id); w(d); } }
-  } else if (d.tf === 'bookmarklet' && e.source && e.source === window.opener && window.__tfBmNonce && d.nonce === window.__tfBmNonce) { // 북마클릿: 이 탭을 연 바로 그 창에서, 내가 보낸 난수와 함께 온 것만
-    const n = inboxAdd(d.items); if (window.onInbox) window.onInbox(n, d.page || '');
-  }
-});
-// 수집기에게 "이 그림 원본을 네 브라우저로 받아 줘" — 네 로그인 + 사이트 Referer로. 돌아오는 건 data: 주소.
-const EXTQ = new Map();
-function extFetch(url, ref, ms = 50000) {
-  if (!INBOX.ext) return Promise.reject(new Error('수집기 없음'));
-  if (/^1\.|^2\.0\./.test(INBOX.ver)) return Promise.reject(new Error('수집기가 옛 버전(' + INBOX.ver + ') — 새 collector.zip으로 바꿔 줘'));
-  const id = 'i' + Math.random().toString(36).slice(2);
-  return new Promise((res, rej) => { const t = setTimeout(() => { EXTQ.delete(id); rej(new Error('수집기 응답 없음')); }, ms);
-    EXTQ.set(id, d => { clearTimeout(t); d.error ? rej(new Error(d.error)) : res(d); });
-    window.postMessage({ tf: 'app', type: 'fetchImg', url, ref, id }, location.origin); });
-}
-function initInbox() {
-  paintInbox(); window.postMessage({ tf: 'app', type: 'ping' }, location.origin);
-  if (location.hash.startsWith('#collect') && window.opener) { // 북마클릿이 연 창: 난수를 열어 준 창에만 알림
-    window.__tfBmNonce = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join('');
-    try { window.opener.postMessage({ tf: 'tf-ready', nonce: window.__tfBmNonce }, '*'); } catch (e) { }
-  }
-  const b = document.getElementById('inboxClear'); if (b) b.onclick = () => { INBOX.map.clear(); window.postMessage({ tf: 'app', type: 'clear' }, location.origin); paintInbox(); log('📥 수집함을 비웠어 (확장프로그램 쪽도)'); };
-}
-async function srcInbox({ kw }) {
-  if (INBOX.ext) { window.postMessage({ tf: 'app', type: 'get' }, location.origin); await new Promise(r => setTimeout(r, 400)); }
-  let a = [...INBOX.map.values()].sort((x, y) => y.ts - x.ts);
-  if (kw) { const k = kw.toLowerCase(); a = a.filter(x => (x.title + ' ' + x.text + ' ' + x.by + ' ' + x.src).toLowerCase().includes(k)); }
-  if (!a.length) throw Object.assign(new Error('수집함이 비어 있어 — 로그인된 페이지에서 수집기(확장프로그램/북마클릿)를 눌러 줘'), { soft: true });
-  return a.map((x, i) => ({ ...x, pop: x.pop || (a.length - i) / 100 }));
 }
 
 // ---- 🌐 내 사이트 UI ----

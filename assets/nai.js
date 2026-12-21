@@ -33,9 +33,9 @@ const NAI = (() => {
     return new Blob([await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()], { type: 'image/png' });
   }
   function aspectOf(w, h) { const r = w / h; return r > 1.2 ? '16:9' : r < 0.83 ? '9:16' : '1:1'; }
-  // 원본 그림 받기: 원본 → 썸네일 → 작은 사본(수집기) 순. 서버가 막으면 null
+  // 원본 그림 받기: 원본 → 썸네일 → 🛰 대신 받아 주는 서버(wsrv.nl) → 작은 사본 순. 다 막히면 null
   async function sourceBlob(c) {
-    for (const u of [c.full, c.thumb, c.thumbData].filter(Boolean)) { try { const r = await fetch(u, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (!r.ok) continue; const b = await r.blob(); if (/^image\//.test(b.type) && b.size > 500) return b; } catch (e) { } }
+    for (const u of [...new Set([c.full && viewUrl(c.full), c.full, c.thumb && viewUrl(c.thumb), c.thumb, proxied(c.full, true), proxied(c.thumb, true), c.thumbData])].filter(Boolean)) { try { const r = await fetch(u, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (!r.ok) continue; const b = await r.blob(); if (/^image\//.test(b.type) && b.size > 500) return b; } catch (e) { } }
     return null;
   }
   // ---- NAI 호출 (videomaker와 같은 V5 설정) ----

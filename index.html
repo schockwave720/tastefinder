@@ -47,7 +47,6 @@ main{max-width:1200px}
 .gen-ctl{flex:1;min-width:280px}.gen-msg{white-space:pre-wrap;margin-top:8px;font-size:14px}
 .gen-out{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px;margin-top:14px}.gen-res img{width:100%;border-radius:10px;display:block;background:#000}
 .blocked{background:#2a1f10;border:1px solid var(--acc);border-radius:12px;padding:10px 14px;margin:6px 0 10px;font-size:14px;line-height:1.7}.blocked a{color:var(--acc2)}.blocked ol{margin:4px 0 4px 18px;padding:0}
-#inboxBtn button{padding:3px 10px;font-size:12px}
 .lb-open{background:var(--acc2);color:#04121f !important;border-radius:10px;padding:7px 14px;font-weight:700;text-decoration:none}
 @media (max-width:600px){.thumbs{grid-template-columns:repeat(3,1fr);gap:6px}.tcell .btns{opacity:1}.krow b{flex-basis:80px}}
 </style>
@@ -88,7 +87,6 @@ main{max-width:1200px}
   <div class="addrow"><input type="text" id="siteIn" placeholder="대충 써도 돼 (예: 시빗 · 핀터 · 유튭, 트위터 · https://example.com) — 쉼표로 여러 개"><button id="addBtn">＋ 추가</button></div>
   <div id="mySites"></div>
   <div class="quick">자주 쓰는 곳 (누르면 추가): <span id="quick"></span></div>
-  <div class="quick" id="inboxBtn"></div>
 </section>
 
 <section class="step">
@@ -97,11 +95,6 @@ main{max-width:1200px}
   <div class="gorow">
     <select id="kind" style="width:auto"><option value="image">그림·사진</option><option value="video">영상</option><option value="any">전부</option><option value="text">글</option></select>
     <button id="go">🔍 찾기</button>
-    <label class="chip" style="margin:0" title="수집기 확장프로그램이 네 크롬에서 사이트 검색을 작은 창으로 열고, 네 로그인 그대로 스크롤하며 그림을 모아 와"><input type="checkbox" id="viaBrowser"> 🖐 내 브라우저(내 로그인)로도 직접 뒤지기</label>
-    <select id="browseSecs" style="width:auto" title="사이트마다 스크롤할 시간"><option value="15">15초씩</option><option value="30">30초씩</option><option value="60">60초씩</option></select>
-    <label class="chip" style="margin:0" title="검색 한 페이지만 보는 게 아니라, 수집기가 그 사이트 안의 카테고리·채널·태그·게시판을 이리저리 옮겨 다니며 지시에 맞는 그림을 모아 와. 같은 사이트 안에서만, 천천히."><input type="checkbox" id="explore"> 🧭 사이트 안을 돌아다니며 탐험</label>
-    <select id="explorePages" style="width:auto" title="몇 쪽까지 돌아다닐지"><option value="6">6쪽</option><option value="12">12쪽</option><option value="20">20쪽</option></select>
-    <span class="muted" id="extState"></span>
   </div>
   <div id="status"></div>
   <details style="margin-top:6px"><summary class="muted">자세한 기록</summary><div id="detail"></div></details>

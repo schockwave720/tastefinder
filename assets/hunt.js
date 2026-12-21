@@ -1,7 +1,7 @@
 // 🎯 한 줄 발굴 — "지시사항 + 사이트 이름(또는 링크)"만 넣으면 그 사이트에서 맞는 그림·영상·글·문서를 찾아 썸네일로.
 // 순서: ① 사이트 해석(내장 목록 → 도메인/링크 → AI) ② 지시사항을 검색어로(AI 있으면 영어·한글·태그로 풀어 줌)
 //       ③ 전용 API → 사이트 검색 페이지 → 링크 페이지 긁기 → AI 웹검색(Gemini+Google, site:) ④ 지시사항 기준 정렬(🤖 AI 검수 켜면 AI가 채점)
-// 키는 금고(getKey)만 쓰고, 여기엔 키가 없다. 로그인해야 보이는 화면은 📥 수집기 확장프로그램으로.
+// 키는 금고(getKey)만 쓰고, 여기엔 키가 없다. 크롬 수집기 없이 웹 하나로: 막히면 🔎 AI 웹검색 + 🛰 wsrv.nl로 그림 받기.
 const HUNT = (() => {
   const enc = encodeURIComponent, clipH = (s, n) => String(s || '').replace(/\s+/g, ' ').trim().slice(0, n);
   let LOGF = null;
@@ -97,7 +97,7 @@ const HUNT = (() => {
       catch (e) { hlog('  ' + e.message, 'err'); } }
     if (!xIds(raw).length) { const s = searcher(); if (s) { try { raw += JSON.stringify(await aiWebCall(s.p, s.model, prompt, 'x.com')); who = who || s.p + ' 웹검색'; } catch (e) { hlog('  ' + e.message, 'err'); } } }
     const ids = xIds(raw).slice(0, 20);
-    if (!ids.length) throw new Error(getKey('xai') || searcher() ? 'AI도 X 게시물을 못 찾았어. 찾는 말을 바꿔 보거나, 로그인한 X 화면에서 📥 수집기 확장프로그램을 써 줘' : 'X는 공식 검색 키가 없어서 바로는 못 찾아. ① 에 Grok(xAI)이나 Gemini·Claude 키를 넣으면 AI가 대신 찾아 줘');
+    if (!ids.length) throw new Error(getKey('xai') || searcher() ? 'AI도 X 게시물을 못 찾았어. 찾는 말을 바꿔 봐 (영어·작가 이름·해시태그가 잘 걸려)' : 'X는 공식 검색 키가 없어서 바로는 못 찾아. ① 에 Grok(xAI)이나 Gemini·Claude 키를 넣으면 AI가 대신 찾아 줘');
     hlog(`  ${who}: 게시물 ${ids.length}개 → 그림 읽는 중`);
     const out = [];
     await Promise.all(ids.map(async id => { try { const j = await getJSON('https://api.fxtwitter.com/i/status/' + id); const t = j.tweet; if (!t) return; const m = t.media || {}, by = t.author && t.author.screen_name;
@@ -167,10 +167,10 @@ const HUNT = (() => {
     { k: ['pexels', '펙셀스', '펙셀', '픽셀스'], host: 'pexels.com', tpl: 'https://www.pexels.com/search/{q}/' },
     { k: ['tumblr', '텀블러'], host: 'tumblr.com', tpl: 'https://www.tumblr.com/search/{q}' },
     { k: ['naver', '네이버', '네이버블로그'], host: 'naver.com', tpl: 'https://search.naver.com/search.naver?where=image&query={q}' },
-    { k: ['pixiv', '픽시브', '픽시', '픽브'], host: 'pixiv.net', run: A.pixiv, note: '로그인 안 한 공개 결과만 — 성인물·전체는 🖐 수집기(내 로그인)로' }
+    { k: ['pixiv', '픽시브', '픽시', '픽브'], host: 'pixiv.net', run: A.pixiv, note: '로그인 안 한 공개 결과 + AI 웹검색으로 보충' }
   ];
   const HUNT_X = A.x;
-  // 🖐 내 브라우저(로그인)로 열 검색 주소 — 수집기 확장이 이 주소를 작은 창으로 열고 스크롤하며 모음
+  // ↗ 못 찾았을 때 손으로 열어 볼 사이트 검색 주소
   const BROWSE = { reddit: 'https://old.reddit.com/search?q={q}&include_over_18=on&sort=top&t=year', arca: 'https://arca.live/b/{board}?target=all&keyword={q}', x: 'https://x.com/search?q={q}&f=media', pinterest: 'https://www.pinterest.com/search/pins/?q={q}', pixiv: 'https://www.pixiv.net/tags/{q}/artworks', civitai: 'https://civitai.com/search/images?query={q}', danbooru: 'https://danbooru.donmai.us/posts?tags={tags}', yandere: 'https://yande.re/post?tags={tags}', konachan: 'https://konachan.com/post?tags={tags}', deviantart: 'https://www.deviantart.com/search?q={q}', youtube: 'https://www.youtube.com/results?search_query={q}', wikimedia: 'https://commons.wikimedia.org/w/index.php?search={q}&title=Special:MediaSearch&type=image', openverse: 'https://openverse.org/search/image?q={q}', flickr: 'https://www.flickr.com/search/?text={q}' };
   const KNOWN_BROWSE = { 'xhamster.com': 'https://xhamster.com/search/{q}', 'pornhub.com': 'https://www.pornhub.com/video/search?search={q}', 'rule34.xxx': 'https://rule34.xxx/index.php?page=post&s=list&tags={tags}', 'gelbooru.com': 'https://gelbooru.com/index.php?page=post&s=list&tags={tags}', 'e621.net': 'https://e621.net/posts?tags={tags}', 'instagram.com': 'https://www.instagram.com/explore/search/keyword/?q={q}', 'tumblr.com': 'https://www.tumblr.com/search/{q}', 'naver.com': 'https://search.naver.com/search.naver?where=image&query={q}' };
   function browseUrl(siteIn, q, tags, hostGuess, tplGuess) {
@@ -349,6 +349,7 @@ const HUNT = (() => {
         if (site.link && !ask) await take('준 주소 그대로 열기', () => site.run === HUNT_X ? site.run('', p) : generic(site.host, pl, p));
         else for (const q of pl.queries.slice(0, 2)) { await take(`${site.label} "${q}"`, () => site.run(q, p)); if (lists.flat().length >= N) break; }
         if (lists.flat().length < 6 && site.link && !/^https?:\/\/[^/]+\/?$/.test(site.link)) await take('준 주소 그대로 열기', () => generic(site.host, pl, p));
+        if (lists.flat().length < 6 && site.host && site.run !== A.x && searchers().length) await take('🔎 AI 웹검색 (보충)', () => aiWeb(site.host, pl, p));
       } else {
         const host = site.host || pl.host || (site.unknown && /^[a-z0-9-]+$/i.test(norm(site.name)) ? norm(site.name) + '.com' : '');
         if (!host) throw new Error(`"${site.name}"이(가) 어느 사이트인지 모르겠어 — 주소(예: example.com)나 링크로 넣어 줘` + (aiReady() ? '' : ' (금고를 열면 AI가 이름으로 찾아 줘)'));
@@ -385,7 +386,7 @@ const LB = (() => {
     el.querySelector('.lb-cap').innerHTML = `<b>${esc(c.title)}</b>${c.by ? ' · ✍ ' + esc(c.by) : ''}${c.reason ? '<br>💬 ' + esc(c.reason) : ''}${c.text && c.text !== c.title ? '<br>' + esc(String(c.text).slice(0, 400)) : ''}`;
     if (c.embed) st.innerHTML = `<iframe src="${esc(c.embed)}?autoplay=1" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>`;
     else if (c.video) { const v = document.createElement('video'); v.controls = true; v.autoplay = true; v.loop = true; v.playsInline = true; v.src = c.video; if (c.thumb) v.poster = c.thumb; st.appendChild(v); }
-    else if (c.full || c.thumb || c.thumbData) { const im = new Image(); im.referrerPolicy = 'no-referrer'; im.alt = c.title || ''; const chain = [...new Set([...(c.orig || []), c.full, c.thumb].filter(Boolean).flatMap(u => [viewUrl(u), u]).concat(c.thumbData ? [c.thumbData] : []))]; let k = 0; let viaExt = false; im.onerror = () => { if (++k < chain.length) im.src = chain[k]; else if (INBOX.ext && !viaExt) { viaExt = true; res.textContent = '사이트가 막아서 수집기로 원본 불러오는 중…'; extFetch(chain[0], refererFor(chain[0], c.url)).then(r => { if (list[i] === c) { k = 0; chain.unshift(r.data); im.src = r.data; } }, () => { res.textContent = '그림을 못 불러왔어 — ↗ 원래 사이트로'; }); } else res.textContent = '그림을 못 불러왔어 — ↗ 원래 사이트로'; }; im.onload = () => { const big = Math.max(im.naturalWidth, im.naturalHeight), isT = im.src === c.thumb && chain.length > 1 && chain[0] !== c.thumb, isD = im.src === c.thumbData, isX = im.src.startsWith('data:') && !isD; res.innerHTML = `${im.naturalWidth} × ${im.naturalHeight}` + (isX ? ' · <span style="color:#7d7">원본 (수집기로 받아옴)</span>' : isD ? ' · 수집기 작은 사본' : isT || big < 700 ? ' · <span style="color:#fc6">작은 크기 (원본은 막혀서 못 보여 줌 — 💾 저장이 수집기로 원본을 다시 시도해)</span>' : ' · <span style="color:#7d7">원본급</span>'); }; im.src = chain[0]; st.appendChild(im); }
+    else if (c.full || c.thumb || c.thumbData) { const im = new Image(); im.referrerPolicy = 'no-referrer'; im.alt = c.title || ''; const raw = [...(c.orig || []), c.full, c.thumb].filter(Boolean), chain = [...new Set(raw.flatMap(u => [viewUrl(u), u]).concat(raw.slice(0, 2).map(u => proxied(u))).concat(c.thumbData ? [c.thumbData] : []).filter(Boolean))]; let k = 0; im.onerror = () => { if (++k < chain.length) { if (/^https:\/\/wsrv\.nl\//.test(chain[k])) res.textContent = '사이트가 막아서 🛰 대신 받아 오는 중…'; im.src = chain[k]; } else res.textContent = '그림을 못 불러왔어 — ↗ 원래 사이트로'; }; im.onload = () => { const big = Math.max(im.naturalWidth, im.naturalHeight), isT = im.src === c.thumb && chain.length > 1 && chain[0] !== c.thumb, isP = /^https:\/\/wsrv\.nl\//.test(im.src); res.innerHTML = `${im.naturalWidth} × ${im.naturalHeight}` + (isP && big >= 700 ? ' · <span style="color:#7d7">원본급 (🛰 대신 받아 옴)</span>' : isT || big < 700 ? ' · <span style="color:#fc6">작은 크기 (원본은 사이트가 막음 — ↗ 원래 사이트에서 보기)</span>' : ' · <span style="color:#7d7">원본급</span>'); }; im.src = chain[0]; st.appendChild(im); }
     else st.innerHTML = `<div class="lb-text">📝 ${esc(c.title)}<p>${esc(c.text || '')}</p><a href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">원문 열기 ↗</a></div>`;
     el.querySelector('.lb-save').style.display = mediaUrl(c) || c.kind === 'doc' ? '' : 'none'; el.querySelector('.lb-gen').style.display = typeof NAI !== 'undefined' && (c.full || c.thumb || c.thumbData) ? '' : 'none';
     for (const d of [-1, 1]) { const n = list[i + d]; if (n && (n.full || n.thumb) && !n.video) { const pre = new Image(); pre.referrerPolicy = 'no-referrer'; pre.src = n.full || n.thumb; } }
@@ -399,14 +400,15 @@ const LB = (() => {
     const done = (msg, ms = 3000) => { btn.textContent = msg; btn.disabled = false; setTimeout(() => { btn.textContent = '💾 저장'; }, ms); };
     btn.disabled = true; btn.textContent = '💾 원본 받는 중…'; const why = [];
     // ① 직접 (사이트가 허락하면 가장 빠름)
-    for (const u of big) { try { const r = await fetch(u, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (!r.ok) throw new Error(r.status); const b = await r.blob(); if (b.size < 200 || /html/.test(b.type)) throw new Error('빈 파일'); dl(b, c, u, b.type); return done(`✓ 원본 저장 (${(b.size / 1e6).toFixed(1)}MB)`); } catch (e) { why.push('직접'); } }
-    // ② 수집기 (네 크롬 + 네 로그인 + 그 사이트 Referer) — 핫링크·CORS 막힌 원본도 대개 됨
-    if (INBOX.ext) { btn.textContent = '💾 수집기로 원본 받는 중…'; for (const u of (big.length ? big : tries).filter(u => !/pixiv\.re/.test(u))) { try { const r = await extFetch(u, refererFor(u, c.url)); dl(r.data, c, u, r.ct); return done(`✓ 원본 저장 · 수집기 (${(r.size / 1e6).toFixed(1)}MB)`); } catch (e) { why.push('수집기: ' + e.message); if (/옛 버전/.test(e.message)) break; } } }
-    // ③ 썸네일이라도
-    if (c.thumb && !big.includes(c.thumb)) { try { const r = await fetch(c.thumb, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (!r.ok) throw 0; const b = await r.blob(); if (b.size < 200) throw 0; dl(b, c, c.thumb, b.type); return done('✓ 저장했는데 썸네일 크기야 — 원본은 사이트가 막음' + (INBOX.ext ? '' : ' (수집기 깔면 원본 가능)'), 6000); } catch (e) { } }
+    for (const u of big) { try { const r = await fetch(u, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (!r.ok) throw new Error(r.status); const b = await r.blob(); if (b.size < 200 || /html/.test(b.type)) throw new Error('빈 파일'); dl(b, c, u, b.type); return done(`✓ 원본 저장 (${b.size > 1e5 ? (b.size / 1e6).toFixed(1) + 'MB' : Math.round(b.size / 1e3) + 'KB'})`); } catch (e) { why.push('직접'); } }
+    // ② 🛰 대신 받아 주는 서버(wsrv.nl) — 핫링크·CORS로 막힌 원본도 대부분 됨 (크롬 수집기 없이)
+    btn.textContent = '💾 🛰 대신 받아 오는 중…';
+    for (const u of [...new Set([...(c.orig || []), c.full].filter(Boolean))].slice(0, 3)) { const pu = proxied(u, true); if (!pu) continue; try { const r = await fetch(pu, { credentials: 'omit' }); if (!r.ok) throw new Error(r.status); const b = await r.blob(); if (b.size < 200 || !/^image\//.test(b.type)) throw new Error('빈 파일'); dl(b, c, u, b.type); return done(`✓ 원본 저장 · 🛰 (${b.size > 1e5 ? (b.size / 1e6).toFixed(1) + 'MB' : Math.round(b.size / 1e3) + 'KB'})`); } catch (e) { why.push('🛰 ' + e.message); } }
+    // ③ 썸네일이라도 (직접 → 🛰)
+    for (const u of [c.thumb, proxied(c.thumb, true)].filter(u => u && !big.includes(u))) { try { const r = await fetch(u, { referrerPolicy: 'no-referrer', credentials: 'omit' }); if (!r.ok) throw 0; const b = await r.blob(); if (b.size < 200 || /html/.test(b.type)) throw 0; dl(b, c, c.thumb, b.type); return done('✓ 저장했는데 썸네일 크기야 — 원본은 사이트가 꽁꽁 막음', 6000); } catch (e) { } }
     if (c.thumbData) { dl(c.thumbData, c, c.thumbData, 'image/jpeg'); return done('✓ 작은 사본만 저장 — 원본은 사이트가 막음', 6000); }
     // ④ 최후: 새 탭
-    window.open(tries[0] || c.url, '_blank', 'noopener'); done(INBOX.ext ? '↗ 새 탭으로 열었어 — 사이트가 다 막아서 거기서 우클릭 저장' : '↗ 새 탭으로 열었어 — 수집기를 깔면 다음부턴 바로 원본 저장돼', 7000);
+    window.open(tries[0] || c.url, '_blank', 'noopener'); done('↗ 새 탭으로 열었어 — 사이트가 다 막아서 거기서 우클릭 저장', 7000);
   }
   return { open };
 })();
