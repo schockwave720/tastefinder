@@ -44,7 +44,7 @@
 | `assets/hunt.js` | **핵심.** `HUNT` = 사이트 해석·검색어 만들기·사이트별 커넥터·AI 웹검색·정렬. `LB` = 크게 보기(라이트박스)·저장. |
 | `assets/preset21.js` | NAI 화풍 프리셋 문자열 + `HOUSE_NEG`(공통 네거티브). 비밀 아님. |
 | `assets/edit.js` | `EDIT` — NAI 말고 말로 고치는 엔진: 🍌 나노바나나(Gemini) · 🤖 GPT 이미지(OpenAI) · ⚡ Grok Imagine(xAI) · 🌀 Muse Image(Meta) · ➕ OpenRouter 이미지 모델 전부. 직접 키 없으면 OpenRouter의 같은 회사 모델로 대신. |
-| `assets/nai.js` | `NAI` — 🎨 그림 변형 창. 엔진 고르기(NAI / EDIT 엔진 / 전부 한꺼번에) + NovelAI 변형(img2img / 캐릭터 참조 / 바이브 / 새로). |
+| `assets/nai.js` | `NAI` — 🎨 그림 변형 창. 엔진 고르기(NAI / EDIT 엔진 / 전부 한꺼번에) + NovelAI V5 변형(img2img / 정밀 참조 / 새로). |
 | `assets/ui.js` | 화면 로직: 키 붙여넣기 파서, AI 선택, 사이트 칩, `go()`(검색 실행), 썸네일 `cell()`, 못 찾음 안내(`webHint`), 🛟 대타 창고(`BACKUP`). |
 | `relay/worker.js` | Cloudflare Worker "중계 서버"(CORS·봇차단 우회용). |
 | `relay/mkdeploy.mjs` | Cloudflare 커넥터용 배포 스크립트 생성기. |
