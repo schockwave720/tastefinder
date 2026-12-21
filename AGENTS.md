@@ -147,7 +147,9 @@ v16에서 `extension/`, `downloads/collector.zip`, 앱 쪽 수집함·수집기 
 ### NAI
 - 원본: `schockwave720/videomaker`가 NAI 코드·프리셋의 **원본(source of truth)**. 여기 것은 복사본. 규칙 바꾸면 거기와 맞출 것.
 - **v18 원칙: 결과가 원본과 같은 캐릭터·같은 화풍이어야 한다.** (사용자 최우선 요구)
-  - 기본 방식 = `character` **정밀 참조(Precise Reference)**, V4.5 전용(`nai-diffusion-4-5-full`). 바이브와 같이 못 씀.
+  - 기본 방식 = `auto`(v18.2): **교정 요청(교정·수정·고쳐·이상하·비율·fix 등, `FIX` 정규식)은 무조건 img2img**(바꾸는 정도 ≤0.42, noise 0, 원본 비율 그대로 ~1MP) — 정밀 참조는 새로 그리는 거라 "목 교정" 같은 요청에 쓰면 딴 그림이 됨. 새 장면·포즈는 `character`.
+  - 취향표(PREFS)는 지시가 없을 때만 참고, 원본과 충돌하면 원본이 이김(취향표의 '유화·램프 빛 명암'이 원본을 덮어쓰던 문제).
+  - `character` = **정밀 참조(Precise Reference)**, V4.5 전용(`nai-diffusion-4-5-full`). 바이브와 같이 못 씀.
   - 참조 종류 `.gen-ref` → `director_reference_descriptions[].caption.base_caption`: `character&style`(기본) | `character` | `style`.
   - 닮은 정도(fidelity, 기본 1.0) → `director_reference_secondary_strength_values = 1 - fidelity`. strength_values는 1.
   - 바이브: `reference_strength_multiple` = 닮은 정도(기본 0.8). img2img: 바꾸는 정도(기본 0.5).
