@@ -185,6 +185,7 @@ for f in assets/*.js relay/*.js; do node --check "$f" || echo "FAIL $f"; done
 - 배포 확인: push 후 https://schockwave720.github.io/tastefinder/ 강력 새로고침, 콘솔 오류 확인.
 
 ## 11. 작업 방식 요령
+- **push할 때마다 `index.html`의 `?v=숫자`(모든 assets 링크)와 머리글 `vNN` 표시를 같이 올려라.** 안 올리면 브라우저가 옛 JS를 들고 있어서 사용자는 "안 바뀌었다"고 느낀다.
 - 커밋 메시지는 `vNN: 한 줄 요약` 형식(예: `v12: …`).
 - 기능 하나 = 커밋 하나. 큰 UI 변경 전엔 사용자에게 먼저 보여 줘라.
 - 사용자는 한국어, 짧고 직설적인 말투를 선호한다. 결과부터 말하라.
